@@ -1,0 +1,3473 @@
+openapi: 3.0.3
+info:
+  title: Tax Invoice System API
+  description: |
+    REST API specification for Tax Invoice Management System.
+    
+    ## Backend (Current)
+    
+    - **Backend:** Node.js + Express + MSSQL
+    - **Auth:** `/api/auth/login`, `/api/auth/register`, `/api/auth/refresh`, `/api/auth/session`, `/api/auth/verify-email`
+    - **Admin setup:** `/api/admin/setup` for first-time admin (when no admin exists)
+    - **Notify:** Line OA (LINE Messaging API), Email (SMTP), SMS (Web Hook). Line Notify has been removed.
+    
+    **See `docs/AUTH-GUIDE.md` and `docs/EXTERNAL-API-GUIDE.md` for configuration.**
+    
+    ## Deployment (Tester)
+    
+    Binary delivery for Tester does not include source code: Frontend = dist only; Backend = dist/app.js + migrations + scripts. See `docs/BINARY-DELIVERY-GUIDE.md` and `docs/INSTALLATION-GUIDE-IIS-MSSQL.md`.
+    
+    ## API Usage
+    
+    All protected endpoints require Bearer token authentication:
+    ```
+    Authorization: Bearer {access_token}
+    ```
+    
+    ## Rate Limiting
+    - Default: 100 requests per minute per IP
+    - Auth endpoints: 10 requests per minute per IP
+  version: 1.6.0
+  contact:
+    name: API Support
+    email: support@example.com
+
+servers:
+  - url: https://api.yourdomain.com
+    description: Production server
+  - url: https://staging-api.yourdomain.com
+    description: Staging server
+  - url: http://localhost:3001
+    description: Local development server
+
+tags:
+  - name: Auth
+    description: Authentication endpoints
+  - name: Admin
+    description: Admin setup and management
+  - name: Users
+    description: User and role management
+  - name: Buyers
+    description: Buyer profile management
+  - name: POS Stores
+    description: POS store information and management
+  - name: Short Invoices
+    description: Short invoice validation
+  - name: Invoice Requests
+    description: Invoice request management
+  - name: Invoice Items
+    description: Invoice item management
+  - name: Invoice Summaries
+    description: Invoice summary management
+  - name: Registry
+    description: External registry lookups (DBD, RD VAT)
+  - name: Tourist VAT Refunds
+    description: Tourist VAT Refund (e-VRT) request management
+  - name: Public
+    description: Public endpoints (no authentication required)
+  - name: Profile
+    description: User profile and notification settings
+
+paths:
+  # ==================== AUTH ENDPOINTS ====================
+  /api/auth/register:
+    post:
+      tags:
+        - Auth
+      summary: Register new user
+      description: Create a new user account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: User registered successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: "Registration successful"
+                  userId:
+                    type: string
+                    format: uuid
+        '400':
+          description: Invalid request data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Email already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/auth/login:
+    post:
+      tags:
+        - Auth
+      summary: User login
+      description: Authenticate user and return session tokens
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/auth/refresh:
+    post:
+      tags:
+        - Auth
+      summary: Refresh access token
+      description: Exchange a valid refresh token for new access and refresh tokens
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+      responses:
+        '200':
+          description: Tokens refreshed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefreshTokenResponse'
+        '401':
+          description: Invalid or expired refresh token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/auth/logout:
+    post:
+      tags:
+        - Auth
+      summary: User logout
+      description: Invalidate current session
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Logout successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: "Logout successful"
+        '401':
+          description: Unauthorized
+
+  /api/auth/session:
+    get:
+      tags:
+        - Auth
+      summary: Get current session
+      description: Validate and return current session information
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Session is valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '401':
+          description: Session expired or invalid
+
+  /api/auth/verify-email:
+    get:
+      tags:
+        - Auth
+      summary: Verify email address
+      description: |
+        Verify a user's email address using a verification token sent by email.
+        This endpoint is used in the Custom API Mode (MSSQL).
+      parameters:
+        - name: token
+          in: query
+          required: true
+          description: Email verification token
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Email verified successfully or already verified
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: "Email verified successfully. Your account is pending admin approval."
+                  requiresApproval:
+                    type: boolean
+                    description: Whether the account requires admin approval
+                    example: true
+        '400':
+          description: Invalid or expired verification token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ==================== ADMIN SETUP ENDPOINTS ====================
+  /api/admin/setup:
+    post:
+      tags:
+        - Admin
+      summary: Setup first admin
+      description: |
+        Create the first admin user when database is empty.
+        This endpoint should only work when no admin exists in the system.
+        **IMPORTANT**: This endpoint must be disabled or protected after first use.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminSetupRequest'
+      responses:
+        '201':
+          description: Admin created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  userId:
+                    type: string
+                    format: uuid
+                  message:
+                    type: string
+                    example: "Admin user created successfully"
+        '400':
+          description: Invalid request data
+        '403':
+          description: Admin already exists - setup not allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ==================== REGISTRY ENDPOINTS ====================
+  /api/registry/dbd-lookup:
+    post:
+      tags:
+        - Registry
+      summary: DBD Company Lookup (Head Office)
+      description: |
+        Lookup head-office company information from Department of Business Development (DBD) via backend.
+        Uses DBD Open API and returns normalized `CompanyRegistrationInfo` in camelCase.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - juristicId
+              properties:
+                juristicId:
+                  type: string
+                  pattern: '^\d{13}$'
+                  description: Juristic ID (13 digits)
+      responses:
+        '200':
+          description: Company found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DBDLookupResponse'
+        '400':
+          description: Invalid juristic ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Company not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: DBD service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/registry/rd-vat-lookup:
+    post:
+      tags:
+        - Registry
+      summary: RD VAT Lookup (Head Office & Branch)
+      description: |
+        Lookup VAT registration information from Revenue Department (RD).
+        Supports both head office (`branchNumber = '00000'`) and branch lookup.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - taxId
+              properties:
+                taxId:
+                  type: string
+                  pattern: '^\d{13}$'
+                  description: Tax ID (13 digits)
+                branchNumber:
+                  type: string
+                  pattern: '^\d{5}$'
+                  description: Branch number (00000 = head office)
+                  default: "00000"
+      responses:
+        '200':
+          description: VAT registration found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RDVatLookupResponse'
+        '400':
+          description: Invalid tax ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Company not found or not registered for VAT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: RD service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/admin/check:
+    get:
+      tags:
+        - Admin
+      summary: Check if admin exists
+      description: Check whether an admin user has been set up in the system
+      responses:
+        '200':
+          description: Check result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  adminExists:
+                    type: boolean
+                    example: false
+
+  /api/admin/pending-users:
+    get:
+      tags:
+        - Admin
+      summary: Get pending users
+      description: Get list of users who have verified email but are pending admin approval
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: List of pending users
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PendingUser'
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden - Admin access required
+
+  /api/admin/users/{userId}/approve:
+    post:
+      tags:
+        - Admin
+      summary: Approve user account
+      description: Approve a user account after email verification (admin only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: User approved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: "User approved successfully"
+        '400':
+          description: Invalid request (user already approved or email not verified)
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden - Admin access required
+        '404':
+          description: User not found
+
+  /api/admin/users/{userId}/reject:
+    post:
+      tags:
+        - Admin
+      summary: Reject user account
+      description: Reject a user account (admin only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  description: Optional rejection reason
+                  example: "Incomplete registration information"
+      responses:
+        '200':
+          description: User rejected successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: "User rejected successfully"
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden - Admin access required
+        '404':
+          description: User not found
+
+  # ==================== USER ENDPOINTS ====================
+  /api/users:
+    get:
+      tags:
+        - Users
+      summary: Get all users with roles
+      description: Retrieve list of all users with their assigned roles (admin only)
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: List of users
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserWithRoles'
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden - Admin access required
+
+  /api/users/{userId}:
+    get:
+      tags:
+        - Users
+      summary: Get user by ID
+      description: Retrieve user profile by ID
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: User found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '404':
+          description: User not found
+
+  /api/users/{userId}/role:
+    get:
+      tags:
+        - Users
+      summary: Get user role
+      description: Get the role assigned to a specific user
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: User role
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  role:
+                    type: string
+                    enum: [admin, store_owner, null]
+                    example: "store_owner"
+
+  /api/users/{userId}/roles:
+    post:
+      tags:
+        - Users
+      summary: Add role to user
+      description: Assign a new role to user (admin only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddRoleRequest'
+      responses:
+        '201':
+          description: Role added successfully
+        '400':
+          description: Invalid request
+        '403':
+          description: Forbidden - Admin access required
+        '409':
+          description: Role already assigned
+
+    delete:
+      tags:
+        - Users
+      summary: Remove role from user
+      description: Remove a role from user (admin only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role:
+                  type: string
+                  enum: [admin, store_owner]
+      responses:
+        '200':
+          description: Role removed successfully
+        '403':
+          description: Forbidden - Admin access required
+        '404':
+          description: Role not found
+
+  # ==================== BUYER ENDPOINTS ====================
+  /api/buyers/search:
+    get:
+      tags:
+        - Buyers
+      summary: Search for buyer by query
+      description: Search for a buyer profile using query string, entity type, and POS tax ID
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Search query (citizen ID for individual, company tax ID for company)
+          schema:
+            type: string
+            example: "1234567890123"
+        - name: type
+          in: query
+          required: true
+          description: Entity type
+          schema:
+            type: string
+            enum: [individual, company]
+            example: "company"
+        - name: posTaxId
+          in: query
+          required: true
+          description: POS store tax ID
+          schema:
+            type: string
+            example: "0123456789012"
+      responses:
+        '200':
+          description: Buyers found
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  oneOf:
+                    - $ref: '#/components/schemas/IndividualBuyer'
+                    - $ref: '#/components/schemas/CompanyBuyer'
+        '404':
+          description: Buyer not found
+
+  /api/buyers/{id}:
+    get:
+      tags:
+        - Buyers
+      summary: Get buyer by ID
+      description: Retrieve buyer profile by unique ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Buyer found
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/IndividualBuyer'
+                  - $ref: '#/components/schemas/CompanyBuyer'
+        '404':
+          description: Buyer not found
+
+  /api/buyers:
+    post:
+      tags:
+        - Buyers
+      summary: Create new buyer
+      description: Create a new buyer profile (individual or company)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/IndividualBuyerCreate'
+                - $ref: '#/components/schemas/CompanyBuyerCreate'
+      responses:
+        '201':
+          description: Buyer created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  buyerId:
+                    type: string
+                    format: uuid
+        '400':
+          description: Invalid request data
+        '500':
+          description: Server error
+
+  # ==================== POS STORE ENDPOINTS ====================
+  /api/pos-stores:
+    get:
+      tags:
+        - POS Stores
+      summary: Get all POS stores
+      description: Retrieve list of POS stores (filtered by user role)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: role
+          in: query
+          description: User role for filtering
+          schema:
+            type: string
+            enum: [admin, store_owner]
+        - name: userId
+          in: query
+          description: User ID for store_owner filtering
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: List of POS stores
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PosStore'
+        '401':
+          description: Unauthorized
+
+    post:
+      tags:
+        - POS Stores
+      summary: Create new POS store
+      description: Create a new POS store (admin only)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PosStoreCreate'
+      responses:
+        '201':
+          description: Store created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  storeId:
+                    type: string
+                    format: uuid
+        '400':
+          description: Invalid request data
+        '403':
+          description: Forbidden - Admin access required
+
+  /api/pos-stores/validate/{posTaxId}/{branchNo}:
+    get:
+      tags:
+        - POS Stores
+      summary: Validate POS store
+      description: Validate if a POS store exists by tax ID and branch number
+      parameters:
+        - name: posTaxId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^\d{13}$'
+        - name: branchNo
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^\d{5}$'
+      responses:
+        '200':
+          description: Validation result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  isValid:
+                    type: boolean
+                  storeName:
+                    type: string
+                  maxBackdateDays:
+                    type: integer
+
+  /api/pos-stores/{posTaxId}/{branchNo}:
+    get:
+      tags:
+        - POS Stores
+      summary: Get POS store information
+      description: Get detailed information about a POS store
+      parameters:
+        - name: posTaxId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^\d{13}$'
+        - name: branchNo
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^\d{5}$'
+      responses:
+        '200':
+          description: Store information
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PosStoreInfo'
+        '404':
+          description: Store not found
+
+  /api/pos-stores/{storeId}:
+    put:
+      tags:
+        - POS Stores
+      summary: Update POS store
+      description: Update POS store information
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: storeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PosStoreUpdate'
+      responses:
+        '200':
+          description: Store updated successfully
+        '403':
+          description: Forbidden
+        '404':
+          description: Store not found
+
+    delete:
+      tags:
+        - POS Stores
+      summary: Delete POS store
+      description: Delete a POS store (admin only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: storeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Store deleted successfully
+        '403':
+          description: Forbidden - Admin access required
+        '404':
+          description: Store not found
+
+  # ==================== SHORT INVOICE ENDPOINTS ====================
+  /api/short-invoices/check:
+    get:
+      tags:
+        - Short Invoices
+      summary: Check if short invoice exists
+      description: Check if a short invoice number already exists
+      parameters:
+        - name: shortInvoiceNo
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: posTaxId
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: branchNo
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^\d{5}$'
+      responses:
+        '200':
+          description: Check result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  exists:
+                    type: boolean
+
+  /api/short-invoices/status:
+    get:
+      tags:
+        - Short Invoices
+      summary: Get request status (for requester QR rescan)
+      description: |
+        Check if a request exists and its status. Returns whether document is ready for download.
+        Used when requester scans QR code again to check status or download document.
+      parameters:
+        - name: shortInvoiceNo
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: posTaxId
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^\d{13}$'
+        - name: branchNo
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^\d{5}$'
+      responses:
+        '200':
+          description: Request status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  exists:
+                    type: boolean
+                  requestType:
+                    type: string
+                    enum: [invoice, tourist_vat]
+                    nullable: true
+                  status:
+                    type: string
+                    nullable: true
+                  hasDocument:
+                    type: boolean
+                  downloadUrl:
+                    type: string
+                    format: uri
+                    nullable: true
+
+  # ==================== INVOICE REQUEST ENDPOINTS ====================
+  /api/invoice-requests:
+    post:
+      tags:
+        - Invoice Requests
+      summary: Create invoice request
+      description: Create a new invoice request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvoiceRequestCreate'
+      responses:
+        '201':
+          description: Invoice request created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  requestId:
+                    type: string
+                    format: uuid
+        '400':
+          description: Invalid request data
+        '500':
+          description: Server error
+
+    get:
+      tags:
+        - Invoice Requests
+      summary: Get invoice requests
+      description: Retrieve list of invoice requests with optional filters
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, completed, cancelled]
+        - name: posTaxId
+          in: query
+          schema:
+            type: string
+        - name: startDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: List of invoice requests
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/InvoiceRequest'
+        '401':
+          description: Unauthorized
+
+  /api/invoice-requests/{id}:
+    get:
+      tags:
+        - Invoice Requests
+      summary: Get invoice request by ID
+      description: Retrieve a specific invoice request
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Invoice request found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvoiceRequest'
+        '404':
+          description: Not found
+
+    put:
+      tags:
+        - Invoice Requests
+      summary: Update invoice request
+      description: Update invoice request status or data
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvoiceRequestUpdate'
+      responses:
+        '200':
+          description: Updated successfully
+        '403':
+          description: Forbidden
+        '404':
+          description: Not found
+
+  /api/invoice-requests/{id}/full:
+    get:
+      tags:
+        - Invoice Requests
+      summary: Get full invoice data (for external systems)
+      description: |
+        Retrieve full invoice data for integration with external systems.
+        Response includes invoice request header, buyer profile, POS store info,
+        invoice items, and invoice summary in a single payload.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Full invoice data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  invoice:
+                    $ref: '#/components/schemas/InvoiceRequestFull'
+        '401':
+          description: Unauthorized
+        '404':
+          description: Invoice not found
+
+    put:
+      tags:
+        - Invoice Requests
+      summary: Update invoice request
+      description: Update invoice request status or PDF URL
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                  enum: [pending, approved, rejected]
+                pdfUrl:
+                  type: string
+                  format: uri
+      responses:
+        '200':
+          description: Invoice request updated
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden - Admin or Store Owner access required
+        '404':
+          description: Invoice not found
+
+  /api/invoice-requests/{id}/document:
+    post:
+      tags:
+        - Invoice Requests
+      summary: Upload delivery document
+      description: |
+        Upload a delivery document (PDF/image) for an invoice request.
+        This document can be downloaded by the requester when they scan QR code again.
+        Auth: Admin or Store Owner only.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - document
+              properties:
+                document:
+                  type: string
+                  format: binary
+                  description: PDF or image file (max 20MB)
+      responses:
+        '200':
+          description: Document uploaded successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  documentFileName:
+                    type: string
+                  documentUploadedAt:
+                    type: string
+                    format: date-time
+        '400':
+          description: Invalid file or missing file
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden - Admin or Store Owner access required
+        '404':
+          description: Invoice request not found
+
+  # ==================== INVOICE ITEMS ENDPOINTS ====================
+  /api/invoice-requests/{invoiceId}/items:
+    get:
+      tags:
+        - Invoice Items
+      summary: Get invoice items
+      description: Get all items for a specific invoice
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: invoiceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: List of invoice items
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/InvoiceItem'
+        '404':
+          description: Invoice not found
+
+  /api/invoice-items/{itemId}:
+    get:
+      tags:
+        - Invoice Items
+      summary: Get invoice item by ID
+      description: Get a specific invoice item
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Invoice item found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvoiceItem'
+        '404':
+          description: Not found
+
+    put:
+      tags:
+        - Invoice Items
+      summary: Update invoice item
+      description: Update a specific invoice item
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvoiceItemUpdate'
+      responses:
+        '200':
+          description: Updated successfully
+        '403':
+          description: Forbidden
+        '404':
+          description: Not found
+
+    delete:
+      tags:
+        - Invoice Items
+      summary: Delete invoice item
+      description: Delete a specific invoice item
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Deleted successfully
+        '403':
+          description: Forbidden
+        '404':
+          description: Not found
+
+  # ==================== INVOICE SUMMARIES ENDPOINTS ====================
+  /api/invoice-requests/{invoiceId}/summary:
+    get:
+      tags:
+        - Invoice Summaries
+      summary: Get invoice summary
+      description: Get summary for a specific invoice
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: invoiceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Invoice summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvoiceSummary'
+        '404':
+          description: Not found
+
+  /api/invoice-summaries/{summaryId}:
+    put:
+      tags:
+        - Invoice Summaries
+      summary: Update invoice summary
+      description: Update invoice summary amounts
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: summaryId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvoiceSummaryUpdate'
+      responses:
+        '200':
+          description: Updated successfully
+        '403':
+          description: Forbidden
+        '404':
+          description: Not found
+
+  # ==================== EDGE FUNCTIONS ENDPOINTS ====================
+  # ==================== TOURIST VAT REFUND ENDPOINTS ====================
+  /api/tourist-vat-refunds:
+    get:
+      tags:
+        - Tourist VAT Refunds
+      summary: Get tourist VAT refund requests
+      description: Retrieve list of tourist VAT refund requests with optional filters (admin/store owner only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          description: Filter by status
+          schema:
+            type: string
+            enum: [pending, submitted, approved, rejected, cancelled]
+        - name: posTaxId
+          in: query
+          description: Filter by POS Tax ID
+          schema:
+            type: string
+            pattern: '^\d{13}$'
+        - name: startDate
+          in: query
+          description: Start date filter (YYYY-MM-DD)
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          description: End date filter (YYYY-MM-DD)
+          schema:
+            type: string
+            format: date
+        - name: page
+          in: query
+          description: Page number
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          description: Items per page
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: List of tourist VAT refund requests
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TouristVatRefund'
+        '401':
+          description: Unauthorized
+        '500':
+          description: Server error
+
+    post:
+      tags:
+        - Tourist VAT Refunds
+      summary: Create tourist VAT refund request
+      description: |
+        Create a new tourist VAT refund (e-VRT) request.
+        **Public endpoint** - no authentication required.
+        Store must have invoice_mode set to 'tourist_only' or 'both'.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TouristVatRefundCreate'
+      responses:
+        '201':
+          description: Tourist VAT refund request created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+        '400':
+          description: Invalid request data or store does not support tourist mode
+        '404':
+          description: Store not found
+        '409':
+          description: Duplicate invoice
+        '500':
+          description: Server error
+
+  /api/tourist-vat-refunds/{id}:
+    get:
+      tags:
+        - Tourist VAT Refunds
+      summary: Get tourist VAT refund by ID
+      description: Retrieve a specific tourist VAT refund request (admin/store owner only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Tourist VAT refund ID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Tourist VAT refund details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TouristVatRefund'
+        '401':
+          description: Unauthorized
+        '404':
+          description: Tourist VAT refund not found
+        '500':
+          description: Server error
+
+  /api/tourist-vat-refunds/{id}/full:
+    get:
+      tags:
+        - Tourist VAT Refunds
+      summary: Get full tourist VAT refund data (for external systems)
+      description: |
+        Retrieve full tourist VAT refund data for integration with external systems.
+        Response includes refund header, tourist information, POS store info,
+        and refund items in a single payload.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Tourist VAT refund ID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Full tourist VAT refund data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  refund:
+                    $ref: '#/components/schemas/TouristVatRefundFull'
+        '401':
+          description: Unauthorized
+        '404':
+          description: Tourist VAT refund not found
+        '500':
+          description: Server error
+
+    put:
+      tags:
+        - Tourist VAT Refunds
+      summary: Update tourist VAT refund
+      description: Update tourist VAT refund status and tracking information (admin/store owner only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Tourist VAT refund ID
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TouristVatRefundUpdate'
+      responses:
+        '200':
+          description: Tourist VAT refund updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: "Tourist VAT refund updated successfully"
+        '401':
+          description: Unauthorized
+        '404':
+          description: Tourist VAT refund not found
+        '500':
+          description: Server error
+
+  /functions/v1/get-invoice-requests:
+    get:
+      tags:
+        - Edge Functions
+      summary: Get invoice requests (Edge Function)
+      description: |
+        Retrieve invoice requests with filters via Supabase Edge Function.
+        Requires authentication via Bearer token.
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      parameters:
+        - name: posTaxId
+          in: query
+          required: true
+          description: POS Tax ID (13 digits)
+          schema:
+            type: string
+            pattern: '^\d{13}$'
+            example: "0105556123456"
+        - name: branchNo
+          in: query
+          description: Branch number (5 digits)
+          schema:
+            type: string
+            pattern: '^\d{5}$'
+            example: "00001"
+        - name: status
+          in: query
+          description: Filter by status
+          schema:
+            type: string
+            enum: [pending, completed, cancelled]
+        - name: startDate
+          in: query
+          description: Start date (YYYY-MM-DD)
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          description: End date (YYYY-MM-DD)
+          schema:
+            type: string
+            format: date
+        - name: buyerTaxId
+          in: query
+          description: Buyer citizen ID or company tax ID
+          schema:
+            type: string
+            pattern: '^\d{13}$'
+        - name: page
+          in: query
+          description: Page number
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          description: Items per page
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: List of invoice requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EdgeInvoiceRequestsResponse'
+        '400':
+          description: Bad request - Missing required parameters
+        '401':
+          description: Unauthorized
+
+  /functions/v1/get-pos-store-summary:
+    get:
+      tags:
+        - Edge Functions
+      summary: Get POS store summary (Edge Function)
+      description: |
+        Retrieve POS store summary statistics via Supabase Edge Function.
+        Supports total and daily aggregation modes.
+      security:
+        - BearerAuth: []
+        - ApiKeyAuth: []
+      parameters:
+        - name: posTaxId
+          in: query
+          description: POS Tax ID (13 digits)
+          schema:
+            type: string
+            pattern: '^\d{13}$'
+        - name: branchNo
+          in: query
+          description: Branch number (5 digits)
+          schema:
+            type: string
+            pattern: '^\d{5}$'
+        - name: startDate
+          in: query
+          description: Start date (YYYY-MM-DD)
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          description: End date (YYYY-MM-DD)
+          schema:
+            type: string
+            format: date
+        - name: mode
+          in: query
+          description: Aggregation mode
+          schema:
+            type: string
+            enum: [total, daily]
+            default: total
+      responses:
+        '200':
+          description: Store summary data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EdgeStoreSummaryResponse'
+        '401':
+          description: Unauthorized
+
+  /functions/v1/dbd-lookup:
+    post:
+      tags:
+        - Edge Functions
+      summary: DBD Company Lookup (Edge Function)
+      description: |
+        Lookup company information from Department of Business Development (DBD).
+        **No authentication required.**
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - juristicId
+              properties:
+                juristicId:
+                  type: string
+                  pattern: '^\d{13}$'
+                  description: Company juristic ID (13 digits)
+                  example: "0105556123456"
+      responses:
+        '200':
+          description: Company information found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DBDLookupResponse'
+        '400':
+          description: Invalid juristic ID format
+        '404':
+          description: Company not found
+
+  /functions/v1/rd-vat-lookup:
+    post:
+      tags:
+        - Edge Functions
+      summary: RD VAT Lookup (Edge Function)
+      description: |
+        Lookup company VAT registration from Revenue Department (RD).
+        **No authentication required.**
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - taxId
+              properties:
+                taxId:
+                  type: string
+                  pattern: '^\d{13}$'
+                  description: Tax ID (13 digits)
+                  example: "0105556123456"
+                branchNumber:
+                  type: string
+                  pattern: '^\d{5}$'
+                  description: Branch number (5 digits)
+                  default: "00000"
+      responses:
+        '200':
+          description: VAT registration information found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RDVatLookupResponse'
+        '400':
+          description: Invalid tax ID format
+        '404':
+          description: Company not found
+
+  /api/tourist-vat-refunds/{id}/document:
+    post:
+      tags:
+        - Tourist VAT Refunds
+      summary: Upload delivery document
+      description: |
+        Upload a delivery document (PDF/image) for a tourist VAT refund request.
+        This document can be downloaded by the requester when they scan QR code again.
+        Auth: Admin or Store Owner only.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - document
+              properties:
+                document:
+                  type: string
+                  format: binary
+                  description: PDF or image file (max 20MB)
+      responses:
+        '200':
+          description: Document uploaded successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  documentFileName:
+                    type: string
+                  documentUploadedAt:
+                    type: string
+                    format: date-time
+        '400':
+          description: Invalid file or missing file
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden - Admin or Store Owner access required
+        '404':
+          description: Tourist VAT refund not found
+
+  # ==================== PUBLIC ENDPOINTS ====================
+  /api/public/request-document:
+    get:
+      tags:
+        - Public
+      summary: Download request document (no auth)
+      description: |
+        Download the uploaded delivery document for an invoice request or tourist VAT refund.
+        No authentication required. Used when requester scans QR code and document is ready.
+      parameters:
+        - name: shortInvoiceNo
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: posTaxId
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^\d{13}$'
+        - name: branchNo
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^\d{5}$'
+        - name: type
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [invoice, tourist]
+      responses:
+        '200':
+          description: Document file
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: Document not found
+
+  # ==================== PROFILE ENDPOINTS ====================
+  /api/profile/notify-settings:
+    get:
+      tags:
+        - Profile
+      summary: Get notification settings
+      description: |
+        Get current user's notification settings.
+        - **lineEnabled:** true if user has linked Line OA (line_user_id set)
+        - **notifyEvents:** array of event keys (LINE, Email, SMS)
+        - **phone:** phone number for SMS Web Hook (optional)
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Notification settings
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  lineEnabled:
+                    type: boolean
+                    description: True if Line OA is linked (line_user_id set)
+                  notifyEvents:
+                    type: array
+                    items:
+                      type: string
+                  phone:
+                    type: string
+                    description: Phone number for SMS Web Hook notifications
+        '401':
+          description: Unauthorized
+
+    patch:
+      tags:
+        - Profile
+      summary: Update notification settings
+      description: |
+        Update notification events and optional phone for SMS.
+        Line OA is linked via Dashboard (not via token). Provide notifyEvents (required) and optionally phone.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - notifyEvents
+              properties:
+                notifyEvents:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - invoice_request_created
+                      - invoice_ready
+                      - invoice_status_changed
+                      - daily_summary_line
+                      - daily_summary_email
+                      - daily_summary_sms
+                      - no_activity_alert_line
+                      - no_activity_alert_sms
+                  description: Event types to receive (LINE, Email, SMS per event)
+                phone:
+                  type: string
+                  description: Phone for SMS Web Hook (empty string to clear)
+      responses:
+        '200':
+          description: Settings updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  lineEnabled:
+                    type: boolean
+                  notifyEvents:
+                    type: array
+                    items:
+                      type: string
+                  phone:
+                    type: string
+        '400':
+          description: Invalid request data (e.g. notifyEvents required)
+        '401':
+          description: Unauthorized
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT token from login endpoint
+    
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: apikey
+      description: Supabase anon key (required for Edge Functions)
+
+  schemas:
+    # ==================== AUTH SCHEMAS ====================
+    RegisterRequest:
+      type: object
+      required:
+        - email
+        - password
+        - fullName
+      properties:
+        email:
+          type: string
+          format: email
+          example: "user@example.com"
+        password:
+          type: string
+          minLength: 8
+          example: "securepassword123"
+        fullName:
+          type: string
+          example: "สมชาย ใจดี"
+        role:
+          type: string
+          enum: [admin, store_owner]
+          description: Optional role request. User will need admin approval after email verification.
+          example: "store_owner"
+        posTaxId:
+          type: string
+          pattern: '^\d{13}$'
+          description: Required when role is store_owner. POS Tax ID for the store.
+          example: "0105556123456"
+
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+
+    LoginResponse:
+      type: object
+      properties:
+        session:
+          type: object
+          properties:
+            user:
+              type: object
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                email:
+                  type: string
+                  format: email
+            accessToken:
+              type: string
+              description: JWT access token
+            refreshToken:
+              type: string
+              description: Refresh token for obtaining new access tokens
+            expiresAt:
+              type: integer
+              description: Unix timestamp when accessToken expires
+              example: 1704067200
+
+    SessionResponse:
+      type: object
+      properties:
+        user:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            email:
+              type: string
+              format: email
+        valid:
+          type: boolean
+
+    RefreshTokenRequest:
+      type: object
+      required:
+        - refreshToken
+      properties:
+        refreshToken:
+          type: string
+          description: The refresh token obtained from login
+          example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+
+    RefreshTokenResponse:
+      type: object
+      properties:
+        session:
+          type: object
+          properties:
+            user:
+              type: object
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                email:
+                  type: string
+                  format: email
+            accessToken:
+              type: string
+              description: New JWT access token
+            refreshToken:
+              type: string
+              description: New refresh token
+            expiresAt:
+              type: integer
+              description: Unix timestamp when accessToken expires
+              example: 1704067200
+
+    AdminSetupRequest:
+      type: object
+      required:
+        - email
+        - password
+        - fullName
+      properties:
+        email:
+          type: string
+          format: email
+          example: "admin@example.com"
+        password:
+          type: string
+          minLength: 8
+        fullName:
+          type: string
+          example: "Admin User"
+
+    PendingUser:
+      type: object
+      description: User who has verified email but is pending admin approval
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        fullName:
+          type: string
+          nullable: true
+        emailVerified:
+          type: boolean
+        isApproved:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        roles:
+          type: array
+          items:
+            type: object
+            properties:
+              role:
+                type: string
+                enum: [admin, store_owner]
+              posTaxId:
+                type: string
+                nullable: true
+
+    # ==================== USER SCHEMAS ====================
+    UserProfile:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        fullName:
+          type: string
+          nullable: true
+
+    UserWithRoles:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        fullName:
+          type: string
+          nullable: true
+        roles:
+          type: array
+          items:
+            type: object
+            properties:
+              role:
+                type: string
+                enum: [admin, store_owner]
+              posTaxId:
+                type: string
+                nullable: true
+
+    AddRoleRequest:
+      type: object
+      required:
+        - role
+      properties:
+        role:
+          type: string
+          enum: [admin, store_owner]
+        posTaxId:
+          type: string
+          pattern: '^\d{13}$'
+          description: Required when role is store_owner
+
+    # ==================== BUYER SCHEMAS ====================
+    IndividualBuyer:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        entityType:
+          type: string
+          enum: [individual]
+        citizenId:
+          type: string
+          pattern: '^\d{13}$'
+        fullName:
+          type: string
+        addressLine:
+          type: string
+        villageNo:
+          type: string
+        road:
+          type: string
+        subDistrict:
+          type: string
+        district:
+          type: string
+        province:
+          type: string
+        zipCode:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+          format: email
+
+    CompanyBuyer:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        entityType:
+          type: string
+          enum: [company]
+        companyTaxId:
+          type: string
+          pattern: '^\d{13}$'
+        companyType:
+          type: string
+        companyName:
+          type: string
+        branchNumber:
+          type: string
+        branchName:
+          type: string
+        addressLine:
+          type: string
+        villageNo:
+          type: string
+        road:
+          type: string
+        subDistrict:
+          type: string
+        district:
+          type: string
+        province:
+          type: string
+        zipCode:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+          format: email
+
+    IndividualBuyerCreate:
+      type: object
+      required:
+        - entityType
+        - citizenId
+        - fullName
+        - addressLine
+        - subDistrict
+        - district
+        - province
+        - zipCode
+        - phone
+        - email
+        - posTaxId
+      properties:
+        entityType:
+          type: string
+          enum: [individual]
+        citizenId:
+          type: string
+          pattern: '^\d{13}$'
+        fullName:
+          type: string
+        addressLine:
+          type: string
+        villageNo:
+          type: string
+        road:
+          type: string
+        subDistrict:
+          type: string
+        district:
+          type: string
+        province:
+          type: string
+        zipCode:
+          type: string
+          pattern: '^\d{5}$'
+        phone:
+          type: string
+        email:
+          type: string
+          format: email
+        posTaxId:
+          type: string
+          pattern: '^\d{13}$'
+
+    CompanyBuyerCreate:
+      type: object
+      required:
+        - entityType
+        - companyTaxId
+        - companyName
+        - addressLine
+        - subDistrict
+        - district
+        - province
+        - zipCode
+        - phone
+        - email
+        - posTaxId
+      properties:
+        entityType:
+          type: string
+          enum: [company]
+        companyTaxId:
+          type: string
+          pattern: '^\d{13}$'
+        companyType:
+          type: string
+        companyName:
+          type: string
+        branchNumber:
+          type: string
+          pattern: '^\d{5}$'
+          default: "00000"
+        branchName:
+          type: string
+        addressLine:
+          type: string
+        villageNo:
+          type: string
+        road:
+          type: string
+        subDistrict:
+          type: string
+        district:
+          type: string
+        province:
+          type: string
+        zipCode:
+          type: string
+          pattern: '^\d{5}$'
+        phone:
+          type: string
+        email:
+          type: string
+          format: email
+        posTaxId:
+          type: string
+          pattern: '^\d{13}$'
+
+    # ==================== POS STORE SCHEMAS ====================
+    PosStore:
+      type: object
+      description: |
+        **Naming Convention:**
+        - API Request/Response fields use camelCase
+        - Database columns use snake_case (handled by adapter layer)
+      properties:
+        id:
+          type: string
+          format: uuid
+        posTaxId:
+          type: string
+        storeName:
+          type: string
+        invoiceType:
+          type: string
+        invoiceMode:
+          type: string
+          enum: [tax_only, tourist_only, both]
+          description: >
+            Store operation mode:
+            - tax_only: ใบกำกับภาษีอย่างเดียว
+            - tourist_only: e-VAT refund for tourist อย่างเดียว
+            - both: รองรับทั้งสองแบบ
+        branchNumber:
+          type: string
+        branchName:
+          type: string
+        addressLine:
+          type: string
+        villageNo:
+          type: string
+          nullable: true
+        road:
+          type: string
+          nullable: true
+        subDistrict:
+          type: string
+        district:
+          type: string
+        province:
+          type: string
+        zipCode:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+        supportMessage:
+          type: string
+        logoUrl:
+          type: string
+          nullable: true
+        termsAndConditions:
+          type: string
+          nullable: true
+        warrantyPolicy:
+          type: string
+          nullable: true
+        isActive:
+          type: boolean
+        maxBackdateDays:
+          type: integer
+          default: 1
+
+    PosStoreInfo:
+      type: object
+      properties:
+        storeName:
+          type: string
+        branchName:
+          type: string
+        branchNumber:
+          type: string
+        invoiceType:
+          type: string
+        supportMessage:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+        maxBackdateDays:
+          type: integer
+        logoUrl:
+          type: string
+          nullable: true
+
+    PosStoreCreate:
+      type: object
+      required:
+        - posTaxId
+        - storeName
+        - branchNumber
+        - branchName
+        - phone
+        - email
+      properties:
+        posTaxId:
+          type: string
+          pattern: '^\d{13}$'
+        storeName:
+          type: string
+        invoiceType:
+          type: string
+          default: "full_tax_invoice"
+        invoiceMode:
+          type: string
+          enum: [tax_only, tourist_only, both]
+          default: "tax_only"
+        branchNumber:
+          type: string
+          pattern: '^\d{5}$'
+        branchName:
+          type: string
+        addressLine:
+          type: string
+        villageNo:
+          type: string
+        road:
+          type: string
+        subDistrict:
+          type: string
+        district:
+          type: string
+        province:
+          type: string
+        zipCode:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+          format: email
+        supportMessage:
+          type: string
+        logoUrl:
+          type: string
+        maxBackdateDays:
+          type: integer
+          minimum: 0
+          default: 1
+
+    PosStoreUpdate:
+      type: object
+      properties:
+        storeName:
+          type: string
+        branchName:
+          type: string
+        addressLine:
+          type: string
+        villageNo:
+          type: string
+        road:
+          type: string
+        subDistrict:
+          type: string
+        district:
+          type: string
+        province:
+          type: string
+        zipCode:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+        supportMessage:
+          type: string
+        logoUrl:
+          type: string
+        isActive:
+          type: boolean
+        maxBackdateDays:
+          type: integer
+
+    # ==================== INVOICE REQUEST SCHEMAS ====================
+    InvoiceRequest:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        shortInvoiceNo:
+          type: string
+        invoiceDate:
+          type: string
+          format: date
+        amount:
+          type: number
+        posTaxId:
+          type: string
+        branchNo:
+          type: string
+        buyerId:
+          type: string
+          format: uuid
+          nullable: true
+        status:
+          type: string
+          enum: [pending, completed, cancelled]
+        channel:
+          type: string
+          enum: [WEB, LINE]
+        pdfUrl:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        documentFilePath:
+          type: string
+          nullable: true
+          description: Path to uploaded delivery document
+        documentFileName:
+          type: string
+          nullable: true
+          description: Original filename of uploaded document
+        documentUploadedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When document was uploaded
+
+    InvoiceRequestCreate:
+      type: object
+      required:
+        - shortInvoiceNo
+        - invoiceDate
+        - posTaxId
+        - branchNo
+      properties:
+        shortInvoiceNo:
+          type: string
+        invoiceDate:
+          type: string
+          format: date
+        amount:
+          type: number
+          default: 0
+        posTaxId:
+          type: string
+          pattern: '^\d{13}$'
+        branchNo:
+          type: string
+          pattern: '^\d{5}$'
+        buyerId:
+          type: string
+          format: uuid
+        channel:
+          type: string
+          enum: [WEB, LINE]
+          default: WEB
+
+    InvoiceRequestUpdate:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [pending, completed, cancelled]
+        buyerId:
+          type: string
+          format: uuid
+        pdfUrl:
+          type: string
+        amount:
+          type: number
+
+    # ==================== INVOICE ITEM SCHEMAS ====================
+    InvoiceItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        invoiceId:
+          type: string
+          format: uuid
+        itemSequence:
+          type: integer
+        itemCode:
+          type: string
+          nullable: true
+        itemName:
+          type: string
+        quantity:
+          type: number
+        freeQuantity:
+          type: number
+        unitPrice:
+          type: number
+        itemDiscount:
+          type: number
+        lineTotal:
+          type: number
+        hasVat:
+          type: boolean
+
+    InvoiceItemUpdate:
+      type: object
+      properties:
+        itemCode:
+          type: string
+        itemName:
+          type: string
+        quantity:
+          type: number
+        freeQuantity:
+          type: number
+        unitPrice:
+          type: number
+        itemDiscount:
+          type: number
+        lineTotal:
+          type: number
+        hasVat:
+          type: boolean
+
+    # ==================== INVOICE SUMMARY SCHEMAS ====================
+    InvoiceSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        invoiceId:
+          type: string
+          format: uuid
+        vatableAmount:
+          type: number
+        nonVatableAmount:
+          type: number
+        subtotal:
+          type: number
+        totalDiscount:
+          type: number
+        vatAmount:
+          type: number
+        netAmount:
+          type: number
+
+    InvoiceSummaryUpdate:
+      type: object
+      properties:
+        vatableAmount:
+          type: number
+        nonVatableAmount:
+          type: number
+        subtotal:
+          type: number
+        totalDiscount:
+          type: number
+        vatAmount:
+          type: number
+        netAmount:
+          type: number
+
+    InvoiceRequestFull:
+      type: object
+      description: Full invoice payload for external integrations
+      properties:
+        id:
+          type: string
+          format: uuid
+        shortInvoiceNo:
+          type: string
+        invoiceDate:
+          type: string
+          format: date
+        amount:
+          type: number
+        posTaxId:
+          type: string
+        branchNo:
+          type: string
+        buyerId:
+          type: string
+          format: uuid
+          nullable: true
+        status:
+          type: string
+          enum: [pending, completed, cancelled]
+        channel:
+          type: string
+          enum: [WEB, LINE]
+        pdfUrl:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        buyer:
+          oneOf:
+            - $ref: '#/components/schemas/IndividualBuyer'
+            - $ref: '#/components/schemas/CompanyBuyer'
+          nullable: true
+        store:
+          $ref: '#/components/schemas/PosStore'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/InvoiceItem'
+        summary:
+          $ref: '#/components/schemas/InvoiceSummary'
+
+    # ==================== TOURIST VAT REFUND SCHEMAS ====================
+    TouristData:
+      type: object
+      required:
+        - firstName
+        - lastName
+        - country
+        - passportNo
+      properties:
+        firstName:
+          type: string
+          description: Tourist first name
+        lastName:
+          type: string
+          description: Tourist last name
+        country:
+          type: string
+          description: Tourist country
+        passportNo:
+          type: string
+          description: Passport number (required)
+        passportExpiryDate:
+          type: string
+          format: date
+          description: Passport expiry date (optional)
+        entryDate:
+          type: string
+          format: date
+          description: Entry date to Thailand (optional)
+        exitDate:
+          type: string
+          format: date
+          description: Exit date from Thailand (optional)
+        email:
+          type: string
+          format: email
+          description: Tourist email (optional)
+
+    TouristVatRefundItem:
+      type: object
+      required:
+        - itemName
+        - quantity
+        - unitPrice
+      properties:
+        itemSequence:
+          type: integer
+          description: Item sequence number
+        itemCode:
+          type: string
+          description: Item code (optional)
+        itemName:
+          type: string
+          description: Item name
+        quantity:
+          type: number
+          description: Item quantity
+        unitPrice:
+          type: number
+          description: Unit price
+        discount:
+          type: number
+          default: 0
+          description: Discount amount
+        vatAmount:
+          type: number
+          default: 0
+          description: VAT amount
+        luxuryFlag:
+          type: boolean
+          default: false
+          description: Luxury item flag
+        posNumber:
+          type: string
+          description: POS number (optional)
+
+    TouristVatRefundCreate:
+      type: object
+      required:
+        - shortInvoice
+        - tourist
+        - items
+        - invoiceNo
+        - invoiceDate
+        - totalAmount
+      properties:
+        shortInvoice:
+          $ref: '#/components/schemas/ShortInvoiceData'
+        tourist:
+          $ref: '#/components/schemas/TouristData'
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/TouristVatRefundItem'
+        invoiceNo:
+          type: string
+          description: Invoice number
+        invoiceDate:
+          type: string
+          format: date
+          description: Invoice date
+        totalAmount:
+          type: number
+          description: Total amount including VAT
+        channel:
+          type: string
+          enum: [WEB, LINE]
+          default: WEB
+        oaId:
+          type: string
+          description: LINE OA ID (optional)
+        liffId:
+          type: string
+          description: LINE LIFF ID (optional)
+
+    TouristVatRefundUpdate:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [pending, submitted, approved, rejected, cancelled]
+        transactionCode:
+          type: string
+          description: Transaction code from central system
+        pp10No:
+          type: string
+          description: PP10 number from central system
+        errorCode:
+          type: string
+          description: Error code
+        errorMessage:
+          type: string
+          description: Error message
+        pdfUrl:
+          type: string
+          format: uri
+          description: PDF URL
+        pdfExpiryDate:
+          type: string
+          format: date-time
+          description: PDF expiry date
+        rdStatus:
+          type: string
+          description: Status from Revenue Department
+
+    TouristVatRefund:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        shortInvoiceNo:
+          type: string
+        invoiceDate:
+          type: string
+          format: date
+        invoiceNo:
+          type: string
+        posTaxId:
+          type: string
+        branchNo:
+          type: string
+        tourist:
+          $ref: '#/components/schemas/TouristData'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TouristVatRefundItem'
+        totalAmount:
+          type: number
+        status:
+          type: string
+          enum: [pending, submitted, approved, rejected, cancelled]
+        transactionCode:
+          type: string
+          nullable: true
+        pp10No:
+          type: string
+          nullable: true
+        errorCode:
+          type: string
+          nullable: true
+        errorMessage:
+          type: string
+          nullable: true
+        pdfUrl:
+          type: string
+          format: uri
+          nullable: true
+        pdfExpiryDate:
+          type: string
+          format: date-time
+          nullable: true
+        rdStatus:
+          type: string
+          nullable: true
+        documentFilePath:
+          type: string
+          nullable: true
+          description: Path to uploaded delivery document
+        documentFileName:
+          type: string
+          nullable: true
+          description: Original filename of uploaded document
+        documentUploadedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When document was uploaded
+        channel:
+          type: string
+          enum: [WEB, LINE]
+        oaId:
+          type: string
+          nullable: true
+        liffId:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    TouristVatRefundFull:
+      type: object
+      description: Full tourist VAT refund payload for external integrations
+      properties:
+        id:
+          type: string
+          format: uuid
+        shortInvoiceNo:
+          type: string
+        invoiceDate:
+          type: string
+          format: date
+        invoiceNo:
+          type: string
+        posTaxId:
+          type: string
+        branchNo:
+          type: string
+        tourist:
+          $ref: '#/components/schemas/TouristData'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TouristVatRefundItem'
+        totalAmount:
+          type: number
+        status:
+          type: string
+          enum: [pending, submitted, approved, rejected, cancelled]
+        transactionCode:
+          type: string
+          nullable: true
+        pp10No:
+          type: string
+          nullable: true
+        errorCode:
+          type: string
+          nullable: true
+        errorMessage:
+          type: string
+          nullable: true
+        pdfUrl:
+          type: string
+          format: uri
+          nullable: true
+        pdfExpiryDate:
+          type: string
+          format: date-time
+          nullable: true
+        rdStatus:
+          type: string
+          nullable: true
+        channel:
+          type: string
+          enum: [WEB, LINE]
+        oaId:
+          type: string
+          nullable: true
+        liffId:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        store:
+          $ref: '#/components/schemas/PosStore'
+          nullable: true
+
+    # ==================== EDGE FUNCTION SCHEMAS ====================
+    EdgeInvoiceRequestsResponse:
+      type: object
+      description: >
+        Response format for Supabase Edge Function `get-invoice-requests`.
+        All JSON fields follow camelCase naming (per project Naming Standard v1.1).
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                format: uuid
+              shortInvoiceNo:
+                type: string
+              branchNo:
+                type: string
+              invoiceDate:
+                type: string
+                format: date
+              amount:
+                type: number
+              totalAmount:
+                type: number
+                description: Total invoice amount including all items
+              status:
+                type: string
+                enum: [pending, completed, cancelled]
+              channel:
+                type: string
+                enum: [WEB, LINE]
+              pdfUrl:
+                type: string
+                nullable: true
+              createdAt:
+                type: string
+                format: date-time
+              updatedAt:
+                type: string
+                format: date-time
+              buyer:
+                type: object
+                nullable: true
+                description: Buyer profile in camelCase format
+                properties:
+                  entityType:
+                    type: string
+                    enum: [individual, company]
+                  fullName:
+                    type: string
+                    nullable: true
+                  citizenId:
+                    type: string
+                    nullable: true
+                  companyName:
+                    type: string
+                    nullable: true
+                  companyTaxId:
+                    type: string
+                    nullable: true
+                  branchNumber:
+                    type: string
+                    nullable: true
+                  branchName:
+                    type: string
+                    nullable: true
+                  addressLine:
+                    type: string
+                  villageNo:
+                    type: string
+                    nullable: true
+                  road:
+                    type: string
+                    nullable: true
+                  subDistrict:
+                    type: string
+                  district:
+                    type: string
+                  province:
+                    type: string
+                  zipCode:
+                    type: string
+                  phone:
+                    type: string
+                  email:
+                    type: string
+              formattedBuyerAddress:
+                type: string
+              buyerDisplayName:
+                type: string
+              buyerTaxId:
+                type: string
+              store:
+                type: object
+                nullable: true
+                description: POS store information in camelCase format
+                properties:
+                  posTaxId:
+                    type: string
+                  branchNo:
+                    type: string
+                  storeName:
+                    type: string
+                  branchName:
+                    type: string
+                  addressLine:
+                    type: string
+                  villageNo:
+                    type: string
+                    nullable: true
+                  road:
+                    type: string
+                    nullable: true
+                  subDistrict:
+                    type: string
+                  district:
+                    type: string
+                  province:
+                    type: string
+                  zipCode:
+                    type: string
+                  phone:
+                    type: string
+                  email:
+                    type: string
+              formattedStoreAddress:
+                type: string
+        pagination:
+          type: object
+          properties:
+            page:
+              type: integer
+            limit:
+              type: integer
+            total:
+              type: integer
+            totalPages:
+              type: integer
+        filters:
+          type: object
+          properties:
+            status:
+              type: string
+            posTaxId:
+              type: string
+            branchNo:
+              type: string
+            startDate:
+              type: string
+              format: date
+            endDate:
+              type: string
+              format: date
+            buyerTaxId:
+              type: string
+
+    EdgeStoreSummaryResponse:
+      type: object
+      description: >
+        Response format for Supabase Edge Function `get-pos-store-summary`.
+        All JSON fields follow camelCase naming (per project Naming Standard v1.1).
+      properties:
+        success:
+          type: boolean
+        mode:
+          type: string
+          enum: [total, daily]
+        data:
+          type: array
+          items:
+            type: object
+            properties:
+              posTaxId:
+                type: string
+              storeName:
+                type: string
+              branchNumber:
+                type: string
+              branchName:
+                type: string
+              totalInvoices:
+                type: integer
+              totalAmount:
+                type: number
+              totalUniqueBuyers:
+                type: integer
+              statusBreakdown:
+                type: object
+                properties:
+                  pending:
+                    type: integer
+                  completed:
+                    type: integer
+                  cancelled:
+                    type: integer
+              summaryDate:
+                type: string
+                format: date
+                nullable: true
+                description: Present only in daily mode
+        filters:
+          type: object
+          properties:
+            posTaxId:
+              type: string
+            branchNo:
+              type: string
+            startDate:
+              type: string
+              format: date
+            endDate:
+              type: string
+              format: date
+
+    DBDLookupResponse:
+      type: object
+      description: Normalized company registration info from DBD Open API
+      properties:
+        companyName:
+          type: string
+        companyTaxId:
+          type: string
+        addressLine:
+          type: string
+        villageNo:
+          type: string
+          nullable: true
+        road:
+          type: string
+          nullable: true
+        subDistrict:
+          type: string
+        district:
+          type: string
+        province:
+          type: string
+        zipCode:
+          type: string
+          nullable: true
+        branchNumber:
+          type: string
+          nullable: true
+        branchName:
+          type: string
+          nullable: true
+        registrationDate:
+          type: string
+          nullable: true
+
+    RDVatLookupResponse:
+      type: object
+      description: Normalized VAT registration info from RD VAT service
+      properties:
+        companyName:
+          type: string
+        companyTaxId:
+          type: string
+        addressLine:
+          type: string
+        villageNo:
+          type: string
+          nullable: true
+        road:
+          type: string
+          nullable: true
+        subDistrict:
+          type: string
+        district:
+          type: string
+        province:
+          type: string
+        zipCode:
+          type: string
+        branchNumber:
+          type: string
+        branchName:
+          type: string
+        registrationDate:
+          type: string
+          nullable: true
+
+    # ==================== ERROR SCHEMAS ====================
+    ErrorResponse:
+      type: object
+      description: >
+        Standard error format based on RFC7807 (Problem Details),
+        extended with an "errors" object for field-level validation.
+      properties:
+        type:
+          type: string
+          format: uri
+          description: A URI reference that identifies the problem type.
+          example: "https://example.com/errors/invalid-parameter"
+        title:
+          type: string
+          description: A short, human-readable summary of the problem type.
+          example: "Invalid parameter"
+        status:
+          type: integer
+          format: int32
+          description: The HTTP status code generated by the origin server for this occurrence of the problem.
+          example: 400
+        detail:
+          type: string
+          description: A human-readable explanation specific to this occurrence of the problem.
+          example: "startDate must be less than or equal to endDate"
+        instance:
+          type: string
+          format: uri
+          description: A URI reference that identifies the specific occurrence of the problem.
+          example: "/api/invoice-requests"
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+          description: >
+            Optional object containing field-level validation errors.
+            Each key is a field name, and the value is an array of messages.

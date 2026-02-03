@@ -1,0 +1,533 @@
+{
+  "info": {
+    "_postman_id": "edge-functions-collection",
+      "name": "Tax Invoice - Edge Functions",
+      "description": "Supabase Edge Functions for Tax Invoice System (Lovable Cloud)\n\n## Authentication\n\nMost Edge Functions require authentication via Bearer token.\n\n1. Use the \"Login\" request to get an access token\n2. The token will be automatically saved to collection variables\n3. All subsequent requests will use this token\n\n## Public Endpoints (No Auth Required)\n\n- DBD Lookup\n- RD VAT Lookup\n\n## Naming Convention (v1.2)\n\n- **Query Parameters**: Uses `camelCase` (e.g., `posTaxId`, `startDate`)\n- **Response Fields**: Uses `camelCase` for API consistency\n- **Database**: Uses `snake_case` (handled internally by adapter)\n- **List Responses**: Wrap lists in an envelope with `success`, `data`, and `pagination` / `filters` when applicable\n- **Error Responses**: Use RFC7807 `application/problem+json` (`type`, `title`, `status`, `detail`, `instance`, `errors`)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "https://auncvqtbejdbmncumdvv.supabase.co"
+    },
+    {
+      "key": "anon_key",
+      "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF1bmN2cXRiZWpkYm1uY3VtZHZ2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjE2NDY5NjYsImV4cCI6MjA3NzIyMjk2Nn0.aS-xfnsoEfb0E4QIOD2tijD203O5sGp0eoKuiYfrvwQ"
+    },
+    {
+      "key": "access_token",
+      "value": ""
+    },
+    {
+      "key": "refresh_token",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Authentication",
+      "description": "Authentication endpoints for obtaining and refreshing tokens",
+      "item": [
+        {
+          "name": "Login (Get Access Token)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.collectionVariables.set('access_token', jsonData.access_token);",
+                  "    pm.collectionVariables.set('refresh_token', jsonData.refresh_token);",
+                  "    console.log('Access token saved successfully');",
+                  "    console.log('Token expires in:', jsonData.expires_in, 'seconds');",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anon_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"email\": \"user@example.com\",\n    \"password\": \"your-password\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/auth/v1/token?grant_type=password",
+              "host": ["{{base_url}}"],
+              "path": ["auth", "v1", "token"],
+              "query": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                }
+              ]
+            },
+            "description": "Login to get access token. The token will be automatically saved to collection variables."
+          }
+        },
+        {
+          "name": "Refresh Token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var jsonData = pm.response.json();",
+                  "    pm.collectionVariables.set('access_token', jsonData.access_token);",
+                  "    pm.collectionVariables.set('refresh_token', jsonData.refresh_token);",
+                  "    console.log('Token refreshed successfully');",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "apikey",
+                "value": "{{anon_key}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"refresh_token\": \"{{refresh_token}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/auth/v1/token?grant_type=refresh_token",
+              "host": ["{{base_url}}"],
+              "path": ["auth", "v1", "token"],
+              "query": [
+                {
+                  "key": "grant_type",
+                  "value": "refresh_token"
+                }
+              ]
+            },
+            "description": "Refresh the access token using a refresh token."
+          }
+        },
+        {
+          "name": "Get Current User",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "apikey",
+                "value": "{{anon_key}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/v1/user",
+              "host": ["{{base_url}}"],
+              "path": ["auth", "v1", "user"]
+            },
+            "description": "Get the currently authenticated user."
+          }
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "apikey",
+                "value": "{{anon_key}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/v1/logout",
+              "host": ["{{base_url}}"],
+              "path": ["auth", "v1", "logout"]
+            },
+            "description": "Logout the current user."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Invoice Requests",
+      "description": "Edge Functions for managing invoice requests\n\n**Naming Standard v1.0:** Query parameters use `camelCase` (e.g., `posTaxId`, `startDate`)",
+      "item": [
+        {
+          "name": "Get Invoice Requests",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "apikey",
+                "value": "{{anon_key}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/functions/v1/get-invoice-requests?posTaxId=0105556123456&branchNo=00001&status=pending&startDate=2025-01-01&endDate=2025-01-31&page=1&limit=50",
+              "host": ["{{base_url}}"],
+              "path": ["functions", "v1", "get-invoice-requests"],
+              "query": [
+                {
+                  "key": "posTaxId",
+                  "value": "0105556123456",
+                  "description": "POS Tax ID (13 digits) - REQUIRED"
+                },
+                {
+                  "key": "branchNo",
+                  "value": "00001",
+                  "description": "Branch number (5 digits)"
+                },
+                {
+                  "key": "status",
+                  "value": "pending",
+                  "description": "Status filter: pending, completed, cancelled"
+                },
+                {
+                  "key": "startDate",
+                  "value": "2025-01-01",
+                  "description": "Start date (YYYY-MM-DD)"
+                },
+                {
+                  "key": "endDate",
+                  "value": "2025-01-31",
+                  "description": "End date (YYYY-MM-DD)"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "Page number (default: 1)"
+                },
+                {
+                  "key": "limit",
+                  "value": "50",
+                  "description": "Items per page (default: 50, max: 100)"
+                }
+              ]
+            },
+            "description": "Get invoice requests with filters. Requires authentication.\n\n**Query Params (camelCase):** `posTaxId`, `branchNo`, `startDate`, `endDate`\n\n**Response fields (camelCase):** `shortInvoiceNo`, `invoiceDate`, `posTaxId`, etc."
+          },
+          "response": [
+            {
+              "name": "Success",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"success\": true,\n  \"data\": [\n    {\n      \"id\": \"uuid\",\n      \"shortInvoiceNo\": \"INV-2025-001\",\n      \"invoiceDate\": \"2025-01-15\",\n      \"amount\": 1500.00,\n      \"branchNo\": \"00001\",\n      \"status\": \"pending\",\n      \"buyer\": {\n        \"entityType\": \"individual\",\n        \"fullName\": \"นายสมชาย ใจดี\"\n      },\n      \"store\": {\n        \"posTaxId\": \"0105556123456\",\n        \"storeName\": \"ร้านค้าตัวอย่าง\"\n      }\n    }\n  ],\n  \"pagination\": {\n    \"page\": 1,\n    \"limit\": 50,\n    \"total\": 1,\n    \"totalPages\": 1\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Get Invoice Requests - By Buyer Tax ID",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "apikey",
+                "value": "{{anon_key}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/functions/v1/get-invoice-requests?posTaxId=0105556123456&buyerTaxId=1234567890123",
+              "host": ["{{base_url}}"],
+              "path": ["functions", "v1", "get-invoice-requests"],
+              "query": [
+                {
+                  "key": "posTaxId",
+                  "value": "0105556123456",
+                  "description": "POS Tax ID (13 digits) - REQUIRED"
+                },
+                {
+                  "key": "buyerTaxId",
+                  "value": "1234567890123",
+                  "description": "Buyer citizen ID or company tax ID"
+                }
+              ]
+            },
+            "description": "Get invoice requests filtered by buyer tax ID."
+          }
+        },
+        {
+          "name": "Get Invoice Requests - Minimal",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "apikey",
+                "value": "{{anon_key}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/functions/v1/get-invoice-requests?posTaxId=0105556123456",
+              "host": ["{{base_url}}"],
+              "path": ["functions", "v1", "get-invoice-requests"],
+              "query": [
+                {
+                  "key": "posTaxId",
+                  "value": "0105556123456",
+                  "description": "POS Tax ID (13 digits) - REQUIRED"
+                }
+              ]
+            },
+            "description": "Get invoice requests with minimal parameters (only posTaxId required)."
+          }
+        }
+      ]
+    },
+    {
+      "name": "POS Store Summary",
+      "description": "Edge Functions for POS store summary statistics\n\n**Naming Standard v1.0:** Query parameters use `camelCase`",
+      "item": [
+        {
+          "name": "Get Store Summary (Total Mode)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "apikey",
+                "value": "{{anon_key}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/functions/v1/get-pos-store-summary?posTaxId=0105556123456&branchNo=00001&startDate=2025-01-01&endDate=2025-01-31&mode=total",
+              "host": ["{{base_url}}"],
+              "path": ["functions", "v1", "get-pos-store-summary"],
+              "query": [
+                {
+                  "key": "posTaxId",
+                  "value": "0105556123456",
+                  "description": "POS Tax ID (13 digits)"
+                },
+                {
+                  "key": "branchNo",
+                  "value": "00001",
+                  "description": "Branch number (5 digits)"
+                },
+                {
+                  "key": "startDate",
+                  "value": "2025-01-01",
+                  "description": "Start date (YYYY-MM-DD)"
+                },
+                {
+                  "key": "endDate",
+                  "value": "2025-01-31",
+                  "description": "End date (YYYY-MM-DD)"
+                },
+                {
+                  "key": "mode",
+                  "value": "total",
+                  "description": "Aggregation mode: total (default) or daily"
+                }
+              ]
+            },
+            "description": "Get store summary with total aggregation across the date range."
+          },
+          "response": [
+            {
+              "name": "Success",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"success\": true,\n  \"mode\": \"total\",\n  \"data\": [\n    {\n      \"posTaxId\": \"0105556123456\",\n      \"storeName\": \"ร้านค้าตัวอย่าง\",\n      \"branchNumber\": \"00001\",\n      \"branchName\": \"สาขา 1\",\n      \"totalInvoices\": 150,\n      \"totalAmount\": 45000.00,\n      \"totalUniqueBuyers\": 75,\n      \"statusBreakdown\": {\n        \"pending\": 10,\n        \"completed\": 135,\n        \"cancelled\": 5\n      }\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "Get Store Summary (Daily Mode)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "apikey",
+                "value": "{{anon_key}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/functions/v1/get-pos-store-summary?posTaxId=0105556123456&startDate=2025-01-01&endDate=2025-01-31&mode=daily",
+              "host": ["{{base_url}}"],
+              "path": ["functions", "v1", "get-pos-store-summary"],
+              "query": [
+                {
+                  "key": "posTaxId",
+                  "value": "0105556123456",
+                  "description": "POS Tax ID (13 digits)"
+                },
+                {
+                  "key": "startDate",
+                  "value": "2025-01-01",
+                  "description": "Start date (YYYY-MM-DD)"
+                },
+                {
+                  "key": "endDate",
+                  "value": "2025-01-31",
+                  "description": "End date (YYYY-MM-DD)"
+                },
+                {
+                  "key": "mode",
+                  "value": "daily",
+                  "description": "Aggregation mode: daily"
+                }
+              ]
+            },
+            "description": "Get store summary with daily breakdown."
+          },
+          "response": [
+            {
+              "name": "Success",
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"success\": true,\n  \"mode\": \"daily\",\n  \"data\": [\n    {\n      \"date\": \"2025-01-15\",\n      \"posTaxId\": \"0105556123456\",\n      \"storeName\": \"ร้านค้าตัวอย่าง\",\n      \"branchNumber\": \"00001\",\n      \"branchName\": \"สาขา 1\",\n      \"totalInvoices\": 5,\n      \"totalAmount\": 1500.00,\n      \"totalUniqueBuyers\": 4,\n      \"statusBreakdown\": {\n        \"pending\": 1,\n        \"completed\": 4,\n        \"cancelled\": 0\n      }\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "Get All Stores Summary",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "apikey",
+                "value": "{{anon_key}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/functions/v1/get-pos-store-summary?mode=total",
+              "host": ["{{base_url}}"],
+              "path": ["functions", "v1", "get-pos-store-summary"],
+              "query": [
+                {
+                  "key": "mode",
+                  "value": "total",
+                  "description": "Aggregation mode: total"
+                }
+              ]
+            },
+            "description": "Get summary for all stores (no filters)."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Company Lookup (Public)",
+      "description": "Public endpoints for company information lookup. No authentication required.\n\n**Request/Response:** Uses `camelCase` for cleaner API design.",
+      "item": [
+            {
+              "name": "DBD Lookup",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"juristicId\": \"0105556123456\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/functions/v1/dbd-lookup",
+                  "host": ["{{base_url}}"],
+                  "path": ["functions", "v1", "dbd-lookup"]
+                },
+                "description": "Lookup company information from DBD (Department of Business Development).\n\nNo authentication required."
+              },
+              "response": [
+                {
+                  "name": "Success",
+                  "status": "OK",
+                  "code": 200,
+                  "body": "{\n  \"companyTaxId\": \"0105556123456\",\n  \"companyName\": \"บริษัท ตัวอย่าง จำกัด\",\n  \"branchNumber\": \"00000\",\n  \"branchName\": \"สำนักงานใหญ่\",\n  \"addressLine\": \"123 อาคารตัวอย่าง ชั้น 5\",\n  \"villageNo\": \"\",\n  \"road\": \"ถนนสีลม\",\n  \"subDistrict\": \"สีลม\",\n  \"district\": \"บางรัก\",\n  \"province\": \"กรุงเทพมหานคร\",\n  \"zipCode\": \"\",\n  \"registrationDate\": \"2012-01-15\"\n}"
+                },
+                {
+                  "name": "Not Found (RFC7807)",
+                  "status": "Not Found",
+                  "code": 404,
+                  "body": "{\n  \"type\": \"https://example.com/errors/company-not-found\",\n  \"title\": \"Company Not Found\",\n  \"status\": 404,\n  \"detail\": \"ไม่พบข้อมูลบริษัท\",\n  \"instance\": \"/functions/v1/dbd-lookup\"\n}"
+                }
+              ]
+            },
+            {
+              "name": "RD VAT Lookup",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"taxId\": \"0105556123456\",\n    \"branchNumber\": \"00000\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/functions/v1/rd-vat-lookup",
+                  "host": ["{{base_url}}"],
+                  "path": ["functions", "v1", "rd-vat-lookup"]
+                },
+                "description": "Lookup VAT registration information from RD (Revenue Department).\n\nNo authentication required."
+              },
+              "response": [
+                {
+                  "name": "Success",
+                  "status": "OK",
+                  "code": 200,
+                  "body": "{\n  \"companyTaxId\": \"0105556123456\",\n  \"companyName\": \"บริษัท ตัวอย่าง จำกัด\",\n  \"branchNumber\": \"00000\",\n  \"branchName\": \"สำนักงานใหญ่\",\n  \"addressLine\": \"เลขที่ 123 อาคารตัวอย่าง ชั้น 5 ห้อง 501\",\n  \"villageNo\": \"\",\n  \"road\": \"ถนนสีลม\",\n  \"subDistrict\": \"สีลม\",\n  \"district\": \"บางรัก\",\n  \"province\": \"กรุงเทพมหานคร\",\n  \"zipCode\": \"10500\",\n  \"registrationDate\": \"2012-01-15\"\n}"
+                },
+                {
+                  "name": "Validation Error (RFC7807)",
+                  "status": "Bad Request",
+                  "code": 400,
+                  "body": "{\n  \"type\": \"https://example.com/errors/invalid-tax-id\",\n  \"title\": \"Invalid Tax ID\",\n  \"status\": 400,\n  \"detail\": \"รูปแบบเลขประจำตัวผู้เสียภาษีไม่ถูกต้อง กรุณากรอกตัวเลข 13 หลัก\",\n  \"instance\": \"/functions/v1/rd-vat-lookup\",\n  \"errors\": {\n    \"taxId\": [\n      \"Tax ID must be exactly 13 digits.\"\n    ]\n  }\n}"
+                }
+              ]
+            }
+      ]
+    }
+  ]
+}

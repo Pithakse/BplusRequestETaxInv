@@ -1,0 +1,137 @@
+/**
+ * LPSA v1.0 - Test Runner
+ * ========================
+ * 
+ * HOW TO USE:
+ * 1. Copy this file to: src/adapters/__tests__/run-tests.ts
+ * 2. Update import paths
+ * 
+ * Main entry point for running adapter compliance tests
+ * 
+ * Usage:
+ * import { runAllTests } from '@/adapters/__tests__';
+ * const results = runAllTests();
+ */
+
+import { 
+  runAdapterComplianceTests, 
+  validateAdapterCompliance,
+  AdapterComplianceReport 
+} from './adapter-compliance.test';
+
+// ============================================
+// Result Types
+// ============================================
+
+export interface TestSuiteResult {
+  name: string;
+  passed: boolean;
+  duration: number;
+  details: string;
+}
+
+export interface AllTestsResult {
+  timestamp: string;
+  summary: {
+    total: number;
+    passed: number;
+    failed: number;
+    duration: number;
+  };
+  suites: TestSuiteResult[];
+  adapterReport: AdapterComplianceReport;
+}
+
+// ============================================
+// Main Test Runner
+// ============================================
+
+/**
+ * Run all LPSA v1.0 compliance tests
+ * Returns comprehensive results
+ */
+export function runAllTests(): AllTestsResult {
+  const startTime = Date.now();
+  const suites: TestSuiteResult[] = [];
+  
+  // Run adapter compliance tests
+  const adapterStart = Date.now();
+  const adapterReport = runAdapterComplianceTests();
+  const adapterDuration = Date.now() - adapterStart;
+  
+  suites.push({
+    name: 'Adapter Compliance',
+    passed: adapterReport.overallPassed,
+    duration: adapterDuration,
+    details: adapterReport.overallPassed 
+      ? 'All adapters comply with IDataAdapter interface'
+      : `${adapterReport.tests.filter(t => !t.passed).length} test(s) failed`,
+  });
+  
+  const totalDuration = Date.now() - startTime;
+  const passed = suites.filter(s => s.passed).length;
+  const failed = suites.filter(s => !s.passed).length;
+  
+  // Print report
+  printReport(suites, adapterReport, totalDuration);
+  
+  return {
+    timestamp: new Date().toISOString(),
+    summary: {
+      total: suites.length,
+      passed,
+      failed,
+      duration: totalDuration,
+    },
+    suites,
+    adapterReport,
+  };
+}
+
+/**
+ * Quick validation - just returns pass/fail
+ */
+export function quickValidate(): boolean {
+  return validateAdapterCompliance();
+}
+
+// ============================================
+// Report Printer
+// ============================================
+
+function printReport(
+  suites: TestSuiteResult[], 
+  adapterReport: AdapterComplianceReport,
+  duration: number
+): void {
+  console.log(`
+╔══════════════════════════════════════════════════════════════╗
+║                 ADAPTER COMPLIANCE REPORT                    ║
+║                      LPSA v1.0                               ║
+╠══════════════════════════════════════════════════════════════╣
+║ Timestamp: ${adapterReport.timestamp.padEnd(47)}║
+╠══════════════════════════════════════════════════════════════╣
+║ SupabaseAdapter Methods: ${String(adapterReport.supabaseAdapterMethods.length).padEnd(34)}║
+║ APIAdapter Methods: ${String(adapterReport.apiAdapterMethods.length).padEnd(40)}║
+║ Expected Methods: ${String(adapterReport.expectedMethods.length).padEnd(42)}║
+╠══════════════════════════════════════════════════════════════╣
+║ TEST RESULTS                                                 ║
+╠══════════════════════════════════════════════════════════════╣`);
+
+  for (const test of adapterReport.tests) {
+    const icon = test.passed ? '✅' : '❌';
+    const name = test.name.substring(0, 55).padEnd(55);
+    console.log(`║ ${icon} ${name}║`);
+  }
+
+  console.log(`╠══════════════════════════════════════════════════════════════╣`);
+  
+  const overallIcon = adapterReport.overallPassed ? '✅' : '❌';
+  const overallText = adapterReport.overallPassed ? 'PASSED' : 'FAILED';
+  console.log(`║ OVERALL: ${overallIcon} ${overallText.padEnd(49)}║`);
+  console.log(`║ Duration: ${String(duration + 'ms').padEnd(49)}║`);
+  console.log(`╚══════════════════════════════════════════════════════════════╝`);
+}
+
+// Re-export for convenience
+export { runAdapterComplianceTests, validateAdapterCompliance };

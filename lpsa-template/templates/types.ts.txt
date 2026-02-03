@@ -1,0 +1,203 @@
+/**
+ * LPSA v1.0 - Adapter Types Template
+ * ==================================
+ * 
+ * TypeScript Convention: camelCase throughout
+ * Database Convention: snake_case (mapping done in adapters)
+ * 
+ * HOW TO USE:
+ * 1. Copy this file to: src/adapters/types.ts
+ * 2. Replace placeholder types with your business-specific types
+ * 3. Add methods to IDataAdapter for your CRUD operations
+ * 4. Implement methods in both SupabaseAdapter and APIAdapter
+ */
+
+// ============================================
+// Common Types
+// ============================================
+
+/**
+ * User Profile - Basic user information
+ * Maps from: profiles table (id, email, full_name, created_at, updated_at)
+ */
+export interface UserProfile {
+  id: string;
+  email: string;
+  fullName: string | null;
+}
+
+/**
+ * User Role - Role-based access control
+ * Maps from: user_roles table (user_id, role, ...)
+ */
+export interface UserRole {
+  userId: string;
+  role: 'admin' | 'user';  // Customize roles as needed
+}
+
+/**
+ * User with Roles - Combined user data
+ */
+export interface UserWithRoles extends UserProfile {
+  roles: Array<{ role: string }>;
+}
+
+// ============================================
+// Auth Types
+// ============================================
+
+/**
+ * Auth Session - Authentication session data
+ */
+export interface AuthSession {
+  user: {
+    id: string;
+    email: string;
+  };
+  accessToken: string;
+  refreshToken?: string;
+  expiresAt?: number; // Unix timestamp when accessToken expires
+}
+
+// ============================================
+// Business Types (CUSTOMIZE THESE)
+// ============================================
+
+/**
+ * Example Entity - Replace with your business entity
+ * 
+ * Database table: items
+ * Columns: id, item_name, item_code, is_active, created_at, updated_at
+ */
+export interface ItemData {
+  id: string;
+  itemName: string;       // maps from: item_name
+  itemCode: string | null; // maps from: item_code
+  isActive: boolean;       // maps from: is_active
+  createdAt: string;       // maps from: created_at
+  updatedAt: string;       // maps from: updated_at
+}
+
+// ============================================
+// Data Adapter Interface
+// ============================================
+
+/**
+ * IDataAdapter - Main data operations interface
+ * 
+ * RULES:
+ * 1. All method names must be camelCase
+ * 2. All methods must be implemented in BOTH adapters
+ * 3. Return types must use TypeScript interfaces (not database types)
+ * 4. snake_case → camelCase mapping must happen inside adapters
+ */
+export interface IDataAdapter {
+  // ----------------------------------------
+  // Item Operations (Example - Customize)
+  // ----------------------------------------
+  
+  /**
+   * Get all items
+   */
+  getItems(): Promise<ItemData[]>;
+  
+  /**
+   * Get single item by ID
+   */
+  getItemById(id: string): Promise<ItemData | null>;
+  
+  /**
+   * Create new item
+   * @returns Created item ID
+   */
+  createItem(item: Omit<ItemData, 'id' | 'createdAt' | 'updatedAt'>): Promise<string>;
+  
+  /**
+   * Update existing item
+   */
+  updateItem(id: string, item: Partial<ItemData>): Promise<void>;
+  
+  /**
+   * Delete item
+   */
+  deleteItem(id: string): Promise<void>;
+  
+  // ----------------------------------------
+  // User/Role Operations
+  // ----------------------------------------
+  
+  /**
+   * Get user role
+   */
+  getUserRole(userId: string): Promise<{ role: 'admin' | 'user' | null }>;
+  
+  /**
+   * Get all users with roles (admin only)
+   */
+  getUsersWithRoles(): Promise<UserWithRoles[]>;
+  
+  /**
+   * Add role to user
+   */
+  addUserRole(userId: string, role: 'admin' | 'user'): Promise<void>;
+  
+  /**
+   * Remove role from user
+   */
+  removeUserRole(userId: string, role: 'admin' | 'user'): Promise<void>;
+  
+  // ----------------------------------------
+  // Admin Operations
+  // ----------------------------------------
+  
+  /**
+   * Check if admin exists (for initial setup)
+   */
+  checkAdminExists(): Promise<{ adminExists: boolean }>;
+  
+  /**
+   * Setup first admin (optional, for initial setup)
+   */
+  setupFirstAdmin?(email: string, password: string, fullName: string): Promise<{ userId: string }>;
+}
+
+// ============================================
+// Auth Adapter Interface
+// ============================================
+
+/**
+ * IAuthAdapter - Authentication operations
+ * 
+ * Separate from IDataAdapter because:
+ * 1. Auth uses different client (Supabase Auth vs REST)
+ * 2. Auth has different lifecycle (sessions, tokens)
+ * 3. Auth needs special handling in different environments
+ */
+export interface IAuthAdapter {
+  /**
+   * Sign up new user
+   */
+  signUp(email: string, password: string, fullName: string): Promise<{ error: any }>;
+  
+  /**
+   * Sign in existing user
+   */
+  signIn(email: string, password: string): Promise<{ session: AuthSession | null; error: any }>;
+  
+  /**
+   * Sign out current user
+   */
+  signOut(): Promise<{ error: any }>;
+  
+  /**
+   * Get current session
+   */
+  getSession(): Promise<{ session: AuthSession | null; error: any }>;
+  
+  /**
+   * Subscribe to auth state changes
+   */
+  onAuthStateChange(callback: (event: string, session: AuthSession | null) => void): {
+    data: { subscription: { unsubscribe: () => void } };
+  };
+}

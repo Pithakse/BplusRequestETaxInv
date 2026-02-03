@@ -1,0 +1,194 @@
+/**
+ * LPSA v1.0 - API Adapter Template
+ * =================================
+ * 
+ * HOW TO USE:
+ * 1. Copy this file to: src/adapters/api-adapter.ts
+ * 2. Update import paths
+ * 3. Update API endpoints to match your backend
+ * 
+ * This adapter connects to REST API backend for:
+ * - Production environment
+ * - When backend is separate from frontend
+ * 
+ * KEY RESPONSIBILITIES:
+ * 1. Make HTTP requests to REST API
+ * 2. Handle authentication headers
+ * 3. Process API responses (already camelCase)
+ */
+
+import { 
+  IDataAdapter, 
+  ItemData, 
+  UserWithRoles 
+} from './types';
+
+export class APIAdapter implements IDataAdapter {
+  private baseUrl: string;
+  private tokenGetter: (() => Promise<string | null>) | null = null;
+  
+  constructor(baseUrl: string) {
+    this.baseUrl = baseUrl;
+  }
+  
+  /**
+   * Set token getter function for authentication
+   * Call this after user signs in
+   */
+  setTokenGetter(getter: () => Promise<string | null>): void {
+    this.tokenGetter = getter;
+  }
+  
+  // ============================================
+  // Private Helpers
+  // ============================================
+  
+  /**
+   * Get authentication headers
+   */
+  private async getAuthHeaders(): Promise<HeadersInit> {
+    const headers: HeadersInit = {
+      'Content-Type': 'application/json',
+    };
+    
+    if (this.tokenGetter) {
+      const token = await this.tokenGetter();
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+    }
+    
+    return headers;
+  }
+  
+  /**
+   * Handle API response
+   */
+  private async handleResponse<T>(response: Response): Promise<T> {
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.message || `HTTP ${response.status}`);
+    }
+    
+    return response.json();
+  }
+  
+  // ============================================
+  // Item Operations
+  // ============================================
+  
+  async getItems(): Promise<ItemData[]> {
+    const response = await fetch(`${this.baseUrl}/api/items`, {
+      headers: await this.getAuthHeaders(),
+    });
+    
+    const json = await this.handleResponse<{ data: ItemData[] }>(response);
+    return json.data;
+  }
+  
+  async getItemById(id: string): Promise<ItemData | null> {
+    const response = await fetch(`${this.baseUrl}/api/items/${id}`, {
+      headers: await this.getAuthHeaders(),
+    });
+    
+    if (response.status === 404) return null;
+    
+    const json = await this.handleResponse<{ data: ItemData }>(response);
+    return json.data;
+  }
+  
+  async createItem(item: Omit<ItemData, 'id' | 'createdAt' | 'updatedAt'>): Promise<string> {
+    const response = await fetch(`${this.baseUrl}/api/items`, {
+      method: 'POST',
+      headers: await this.getAuthHeaders(),
+      body: JSON.stringify(item),
+    });
+    
+    const json = await this.handleResponse<{ data: { id: string } }>(response);
+    return json.data.id;
+  }
+  
+  async updateItem(id: string, item: Partial<ItemData>): Promise<void> {
+    const response = await fetch(`${this.baseUrl}/api/items/${id}`, {
+      method: 'PATCH',
+      headers: await this.getAuthHeaders(),
+      body: JSON.stringify(item),
+    });
+    
+    await this.handleResponse(response);
+  }
+  
+  async deleteItem(id: string): Promise<void> {
+    const response = await fetch(`${this.baseUrl}/api/items/${id}`, {
+      method: 'DELETE',
+      headers: await this.getAuthHeaders(),
+    });
+    
+    await this.handleResponse(response);
+  }
+  
+  // ============================================
+  // User/Role Operations
+  // ============================================
+  
+  async getUserRole(userId: string): Promise<{ role: 'admin' | 'user' | null }> {
+    const response = await fetch(`${this.baseUrl}/api/users/${userId}/role`, {
+      headers: await this.getAuthHeaders(),
+    });
+    
+    const json = await this.handleResponse<{ data: { role: 'admin' | 'user' | null } }>(response);
+    return json.data;
+  }
+  
+  async getUsersWithRoles(): Promise<UserWithRoles[]> {
+    const response = await fetch(`${this.baseUrl}/api/users`, {
+      headers: await this.getAuthHeaders(),
+    });
+    
+    const json = await this.handleResponse<{ data: UserWithRoles[] }>(response);
+    return json.data;
+  }
+  
+  async addUserRole(userId: string, role: 'admin' | 'user'): Promise<void> {
+    const response = await fetch(`${this.baseUrl}/api/users/${userId}/roles`, {
+      method: 'POST',
+      headers: await this.getAuthHeaders(),
+      body: JSON.stringify({ role }),
+    });
+    
+    await this.handleResponse(response);
+  }
+  
+  async removeUserRole(userId: string, role: 'admin' | 'user'): Promise<void> {
+    const response = await fetch(`${this.baseUrl}/api/users/${userId}/roles/${role}`, {
+      method: 'DELETE',
+      headers: await this.getAuthHeaders(),
+    });
+    
+    await this.handleResponse(response);
+  }
+  
+  // ============================================
+  // Admin Operations
+  // ============================================
+  
+  async checkAdminExists(): Promise<{ adminExists: boolean }> {
+    const response = await fetch(`${this.baseUrl}/api/admin/check`, {
+      headers: { 'Content-Type': 'application/json' },
+    });
+    
+    const json = await this.handleResponse<{ data: { adminExists: boolean } }>(response);
+    return json.data;
+  }
+  
+  async setupFirstAdmin(email: string, password: string, fullName: string): Promise<{ userId: string }> {
+    const response = await fetch(`${this.baseUrl}/api/admin/setup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password, fullName }),
+    });
+    
+    const json = await this.handleResponse<{ data: { userId: string } }>(response);
+    return json.data;
+  }
+}

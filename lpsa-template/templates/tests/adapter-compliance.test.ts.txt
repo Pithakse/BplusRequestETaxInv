@@ -1,0 +1,187 @@
+/**
+ * LPSA v1.0 - Adapter Compliance Tests
+ * =====================================
+ * 
+ * HOW TO USE:
+ * 1. Copy this file to: src/adapters/__tests__/adapter-compliance.test.ts
+ * 2. Update import paths
+ * 3. Update EXPECTED_DATA_ADAPTER_METHODS to match your IDataAdapter
+ * 
+ * These tests verify that both SupabaseAdapter and APIAdapter
+ * properly implement the IDataAdapter interface.
+ */
+
+import { SupabaseAdapter } from '../supabase-adapter';
+import { APIAdapter } from '../api-adapter';
+import { IDataAdapter } from '../types';
+
+// ============================================
+// Expected Methods from IDataAdapter
+// ============================================
+
+/**
+ * All required methods that must be implemented
+ * Update this list when you add new methods to IDataAdapter
+ */
+export const EXPECTED_DATA_ADAPTER_METHODS = [
+  // Item Operations
+  'getItems',
+  'getItemById',
+  'createItem',
+  'updateItem',
+  'deleteItem',
+  
+  // User/Role Operations
+  'getUserRole',
+  'getUsersWithRoles',
+  'addUserRole',
+  'removeUserRole',
+  
+  // Admin Operations
+  'checkAdminExists',
+];
+
+/**
+ * Optional methods (may not be implemented by all adapters)
+ */
+export const OPTIONAL_METHODS = [
+  'setupFirstAdmin',
+];
+
+// ============================================
+// Test Result Types
+// ============================================
+
+export interface TestResult {
+  name: string;
+  passed: boolean;
+  details: string;
+}
+
+export interface AdapterComplianceReport {
+  timestamp: string;
+  supabaseAdapterMethods: string[];
+  apiAdapterMethods: string[];
+  expectedMethods: string[];
+  tests: TestResult[];
+  overallPassed: boolean;
+}
+
+// ============================================
+// Helper Functions
+// ============================================
+
+/**
+ * Get all method names from an object (including inherited)
+ */
+function getMethodNames(obj: object): string[] {
+  const methods: string[] = [];
+  let currentObj = obj;
+  
+  while (currentObj && currentObj !== Object.prototype) {
+    const props = Object.getOwnPropertyNames(currentObj);
+    for (const prop of props) {
+      if (
+        typeof (currentObj as any)[prop] === 'function' &&
+        prop !== 'constructor' &&
+        !methods.includes(prop)
+      ) {
+        methods.push(prop);
+      }
+    }
+    currentObj = Object.getPrototypeOf(currentObj);
+  }
+  
+  return methods;
+}
+
+/**
+ * Filter to get only public methods (exclude private _ prefixed)
+ */
+function getPublicMethods(obj: object): string[] {
+  return getMethodNames(obj).filter(m => !m.startsWith('_'));
+}
+
+// ============================================
+// Main Test Functions
+// ============================================
+
+/**
+ * Run all adapter compliance tests
+ * Returns detailed report
+ */
+export function runAdapterComplianceTests(): AdapterComplianceReport {
+  const tests: TestResult[] = [];
+  
+  const supabaseAdapter = new SupabaseAdapter();
+  const apiAdapter = new APIAdapter('https://api.example.com');
+  
+  const supabaseMethods = getPublicMethods(supabaseAdapter);
+  const apiMethods = getPublicMethods(apiAdapter);
+  
+  // Test 1: SupabaseAdapter has all required methods
+  const missingInSupabase = EXPECTED_DATA_ADAPTER_METHODS.filter(
+    m => !supabaseMethods.includes(m)
+  );
+  tests.push({
+    name: 'SupabaseAdapter implements all required methods',
+    passed: missingInSupabase.length === 0,
+    details: missingInSupabase.length === 0 
+      ? 'All methods present'
+      : `Missing: ${missingInSupabase.join(', ')}`,
+  });
+  
+  // Test 2: APIAdapter has all required methods
+  const missingInApi = EXPECTED_DATA_ADAPTER_METHODS.filter(
+    m => !apiMethods.includes(m)
+  );
+  tests.push({
+    name: 'APIAdapter implements all required methods',
+    passed: missingInApi.length === 0,
+    details: missingInApi.length === 0
+      ? 'All methods present'
+      : `Missing: ${missingInApi.join(', ')}`,
+  });
+  
+  // Test 3: Both adapters have same methods
+  const onlyInSupabase = supabaseMethods.filter(m => !apiMethods.includes(m));
+  const onlyInApi = apiMethods.filter(m => !supabaseMethods.includes(m));
+  tests.push({
+    name: 'Both adapters have matching method signatures',
+    passed: onlyInSupabase.length === 0 && onlyInApi.length === 0,
+    details: onlyInSupabase.length === 0 && onlyInApi.length === 0
+      ? 'Methods match'
+      : `Only in Supabase: ${onlyInSupabase.join(', ')}. Only in API: ${onlyInApi.join(', ')}`,
+  });
+  
+  // Test 4: Method names follow camelCase
+  const nonCamelCase = [...supabaseMethods, ...apiMethods].filter(m => {
+    return m.includes('_') || /^[A-Z]/.test(m);
+  });
+  tests.push({
+    name: 'All method names follow camelCase convention',
+    passed: nonCamelCase.length === 0,
+    details: nonCamelCase.length === 0
+      ? 'All camelCase'
+      : `Non-camelCase: ${[...new Set(nonCamelCase)].join(', ')}`,
+  });
+  
+  const overallPassed = tests.every(t => t.passed);
+  
+  return {
+    timestamp: new Date().toISOString(),
+    supabaseAdapterMethods: supabaseMethods,
+    apiAdapterMethods: apiMethods,
+    expectedMethods: EXPECTED_DATA_ADAPTER_METHODS,
+    tests,
+    overallPassed,
+  };
+}
+
+/**
+ * Quick validation - returns boolean
+ */
+export function validateAdapterCompliance(): boolean {
+  const report = runAdapterComplianceTests();
+  return report.overallPassed;
+}

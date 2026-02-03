@@ -1,0 +1,326 @@
+/**
+ * LPSA v1.1 - Smoke Test Module
+ * 
+ * ใช้สำหรับตรวจสอบ Critical Pages และ Core Components
+ * ก่อนส่งมอบ Project
+ * 
+ * @example
+ * import { CRITICAL_PAGES, PAGE_CHECKS, generateSmokeTestReport } from './smoke-test';
+ */
+
+// =============================================================================
+// CRITICAL PAGES CONFIGURATION
+// =============================================================================
+
+/**
+ * รายการหน้าสำคัญที่ต้อง Screenshot ก่อนส่งมอบ
+ * ปรับแก้ตาม Project ของคุณ
+ */
+export const CRITICAL_PAGES = [
+  '/',                    // Homepage - หน้าแรก
+  '/login',               // User Login - หน้าเข้าสู่ระบบ
+  '/register',            // User Registration - หน้าสมัครสมาชิก (ถ้ามี)
+  '/shop',                // Shop/Products - หน้าสินค้า (ถ้ามี)
+  '/cart',                // Shopping Cart - ตะกร้าสินค้า (ถ้ามี)
+  '/admin/login',         // Admin Login - หน้าเข้าสู่ระบบ Admin (ถ้ามี)
+  '/admin/dashboard',     // Admin Dashboard - หน้า Dashboard Admin (ถ้ามี)
+] as const;
+
+/**
+ * Type สำหรับ Critical Page paths
+ */
+export type CriticalPage = typeof CRITICAL_PAGES[number];
+
+// =============================================================================
+// PAGE CHECKS CONFIGURATION
+// =============================================================================
+
+/**
+ * Interface สำหรับกำหนด checks ของแต่ละหน้า
+ */
+export interface PageCheck {
+  path: string;
+  name: string;
+  description: string;
+  requiredElements: string[];
+  optional?: boolean;
+}
+
+/**
+ * รายละเอียดการตรวจสอบของแต่ละหน้า
+ * ปรับแก้ตาม Project ของคุณ
+ */
+export const PAGE_CHECKS: PageCheck[] = [
+  {
+    path: '/',
+    name: 'Homepage',
+    description: 'หน้าแรกของเว็บไซต์',
+    requiredElements: ['Header', 'Main Content', 'Footer'],
+  },
+  {
+    path: '/login',
+    name: 'Login Page',
+    description: 'หน้าเข้าสู่ระบบสำหรับ User',
+    requiredElements: ['Login Form', 'Email/Mobile Input', 'Password Input', 'Submit Button'],
+  },
+  {
+    path: '/register',
+    name: 'Registration Page',
+    description: 'หน้าสมัครสมาชิก',
+    requiredElements: ['Registration Form', 'Input Fields', 'Submit Button'],
+    optional: true,
+  },
+  {
+    path: '/shop',
+    name: 'Shop Page',
+    description: 'หน้าแสดงสินค้า',
+    requiredElements: ['Product List/Grid', 'Category Navigation', 'Search'],
+    optional: true,
+  },
+  {
+    path: '/cart',
+    name: 'Shopping Cart',
+    description: 'ตะกร้าสินค้า',
+    requiredElements: ['Cart Items', 'Total', 'Checkout Button'],
+    optional: true,
+  },
+  {
+    path: '/admin/login',
+    name: 'Admin Login',
+    description: 'หน้าเข้าสู่ระบบสำหรับ Admin',
+    requiredElements: ['Admin Form', 'Input Fields', 'Submit Button'],
+    optional: true,
+  },
+  {
+    path: '/admin/dashboard',
+    name: 'Admin Dashboard',
+    description: 'หน้า Dashboard สำหรับ Admin',
+    requiredElements: ['Stats/Metrics', 'Navigation Menu', 'Main Content'],
+    optional: true,
+  },
+];
+
+// =============================================================================
+// ERROR PATTERNS
+// =============================================================================
+
+/**
+ * รูปแบบ Error ที่ต้องตรวจจับ
+ */
+export const ERROR_PATTERNS = {
+  console: [
+    /Error:/i,
+    /Uncaught/i,
+    /TypeError/i,
+    /ReferenceError/i,
+    /SyntaxError/i,
+    /Failed to fetch/i,
+    /CORS/i,
+    /401/,
+    /403/,
+    /404/,
+    /500/,
+  ],
+  network: [
+    /4\d{2}/,  // 4xx errors
+    /5\d{2}/,  // 5xx errors
+  ],
+} as const;
+
+// =============================================================================
+// QA STATUS DEFINITIONS
+// =============================================================================
+
+/**
+ * สถานะ QA ตาม LPSA v1.1
+ */
+export const QA_STATUS = {
+  L1_PASSED: 'Code เขียนเสร็จ',
+  L2_PASSED: 'พร้อมให้ทดสอบ',
+  L25_PASSED: 'Visual Verified',
+  L3_PASSED: 'ส่งมอบได้',
+  FAILED: 'ไม่ผ่าน - ต้องแก้ไข',
+} as const;
+
+export type QAStatus = typeof QA_STATUS[keyof typeof QA_STATUS];
+
+// =============================================================================
+// SMOKE TEST RESULT TYPES
+// =============================================================================
+
+/**
+ * ผลการทดสอบของแต่ละหน้า
+ */
+export interface PageTestResult {
+  path: string;
+  name: string;
+  passed: boolean;
+  screenshotTaken: boolean;
+  elementsFound: string[];
+  elementsMissing: string[];
+  errors: string[];
+  notes: string;
+}
+
+/**
+ * ผลการทดสอบทั้งหมด
+ */
+export interface SmokeTestReport {
+  timestamp: string;
+  projectName: string;
+  version: string;
+  totalPages: number;
+  pagesPassed: number;
+  pagesFailed: number;
+  results: PageTestResult[];
+  overallStatus: QAStatus;
+  level1: { passed: boolean; notes: string };
+  level2: { passed: boolean; notes: string };
+  level25: { passed: boolean; notes: string };
+  level3: { passed: boolean; notes: string };
+}
+
+// =============================================================================
+// SMOKE TEST FUNCTIONS
+// =============================================================================
+
+/**
+ * สร้าง Smoke Test Report เปล่า
+ */
+export function createEmptyReport(projectName: string = 'LPSA Project'): SmokeTestReport {
+  return {
+    timestamp: new Date().toISOString(),
+    projectName,
+    version: 'v1.1',
+    totalPages: CRITICAL_PAGES.length,
+    pagesPassed: 0,
+    pagesFailed: 0,
+    results: [],
+    overallStatus: QA_STATUS.FAILED,
+    level1: { passed: false, notes: '' },
+    level2: { passed: false, notes: '' },
+    level25: { passed: false, notes: '' },
+    level3: { passed: false, notes: '' },
+  };
+}
+
+/**
+ * สร้างผลการทดสอบของหน้าเปล่า
+ */
+export function createEmptyPageResult(pageCheck: PageCheck): PageTestResult {
+  return {
+    path: pageCheck.path,
+    name: pageCheck.name,
+    passed: false,
+    screenshotTaken: false,
+    elementsFound: [],
+    elementsMissing: [...pageCheck.requiredElements],
+    errors: [],
+    notes: '',
+  };
+}
+
+/**
+ * คำนวณสถานะ QA จากผลการทดสอบ
+ */
+export function calculateQAStatus(report: SmokeTestReport): QAStatus {
+  if (!report.level1.passed) return QA_STATUS.FAILED;
+  if (!report.level2.passed) return QA_STATUS.L1_PASSED;
+  if (!report.level25.passed) return QA_STATUS.L2_PASSED;
+  if (!report.level3.passed) return QA_STATUS.L25_PASSED;
+  return QA_STATUS.L3_PASSED;
+}
+
+/**
+ * Format Smoke Test Report เป็น string
+ */
+export function formatSmokeTestReport(report: SmokeTestReport): string {
+  const lines: string[] = [];
+  
+  lines.push('╔══════════════════════════════════════════════════════════════╗');
+  lines.push('║               LPSA v1.1 SMOKE TEST REPORT                    ║');
+  lines.push('╠══════════════════════════════════════════════════════════════╣');
+  lines.push(`║ Project: ${report.projectName.padEnd(51)}║`);
+  lines.push(`║ Timestamp: ${report.timestamp.padEnd(49)}║`);
+  lines.push('╠══════════════════════════════════════════════════════════════╣');
+  lines.push('║ VERIFICATION LEVELS                                          ║');
+  lines.push('╠══════════════════════════════════════════════════════════════╣');
+  lines.push(`║ Level 1 (Code):        ${report.level1.passed ? '✅ PASSED' : '❌ FAILED'.padEnd(37)}║`);
+  lines.push(`║ Level 2 (Runtime):     ${report.level2.passed ? '✅ PASSED' : '❌ FAILED'.padEnd(37)}║`);
+  lines.push(`║ Level 2.5 (Visual):    ${report.level25.passed ? '✅ PASSED' : '❌ FAILED'.padEnd(37)}║`);
+  lines.push(`║ Level 3 (Data):        ${report.level3.passed ? '✅ PASSED' : '❌ FAILED'.padEnd(37)}║`);
+  lines.push('╠══════════════════════════════════════════════════════════════╣');
+  lines.push('║ PAGE RESULTS                                                 ║');
+  lines.push('╠══════════════════════════════════════════════════════════════╣');
+  
+  for (const result of report.results) {
+    const status = result.passed ? '✅' : '❌';
+    const name = result.name.padEnd(30);
+    lines.push(`║ ${status} ${name} ${result.path.padEnd(26)}║`);
+  }
+  
+  lines.push('╠══════════════════════════════════════════════════════════════╣');
+  lines.push(`║ Pages Passed: ${report.pagesPassed}/${report.totalPages}`.padEnd(63) + '║');
+  lines.push('╠══════════════════════════════════════════════════════════════╣');
+  
+  const statusEmoji = report.overallStatus === QA_STATUS.L3_PASSED ? '✅' : '❌';
+  lines.push(`║ OVERALL STATUS: ${statusEmoji} ${report.overallStatus.padEnd(42)}║`);
+  lines.push('╚══════════════════════════════════════════════════════════════╝');
+  
+  return lines.join('\n');
+}
+
+/**
+ * สร้าง Pre-Delivery Checklist markdown
+ */
+export function generatePreDeliveryChecklist(report: SmokeTestReport): string {
+  const l1Check = report.level1.passed ? '[x]' : '[ ]';
+  const l2Check = report.level2.passed ? '[x]' : '[ ]';
+  const l25Check = report.level25.passed ? '[x]' : '[ ]';
+  const l3Check = report.level3.passed ? '[x]' : '[ ]';
+  
+  return `## 🚀 Pre-Delivery Checklist v1.1
+
+### Level 1: Code Verification
+- ${l1Check} TypeScript compile สำเร็จ (no errors)
+- ${l1Check} ESLint ไม่มี errors
+- ${l1Check} Imports ครบถ้วน
+- ${l1Check} Naming conventions ถูกต้อง
+
+### Level 2: Runtime Verification
+- ${l2Check} Console logs: ไม่มี errors
+- ${l2Check} Network requests: ไม่มี 4xx/5xx errors
+- ${l2Check} No CORS errors
+- ${l2Check} No uncaught exceptions
+
+### Level 2.5: Integration Verification
+${report.results.map(r => `- ${r.passed ? '[x]' : '[ ]'} Screenshot ${r.path}: ${r.passed ? '✅' : '❌'}`).join('\n')}
+
+### Level 3: Data Verification
+- ${l3Check} Database queries return correct data
+- ${l3Check} snake_case → camelCase mapping ถูกต้อง
+- ${l3Check} Edge Functions return 200 OK
+- ${l3Check} Null/empty values handled
+
+### Final Sign-off
+- ${report.overallStatus === QA_STATUS.L3_PASSED ? '[x]' : '[ ]'} ทุก Level ผ่าน
+
+**สถานะ: ${report.overallStatus}**
+`;
+}
+
+// =============================================================================
+// EXPORTS
+// =============================================================================
+
+export default {
+  CRITICAL_PAGES,
+  PAGE_CHECKS,
+  ERROR_PATTERNS,
+  QA_STATUS,
+  createEmptyReport,
+  createEmptyPageResult,
+  calculateQAStatus,
+  formatSmokeTestReport,
+  generatePreDeliveryChecklist,
+};

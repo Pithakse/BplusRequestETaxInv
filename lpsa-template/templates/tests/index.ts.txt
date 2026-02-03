@@ -1,0 +1,29 @@
+/**
+ * LPSA v1.0 - Adapter Tests Index
+ * ================================
+ * 
+ * HOW TO USE:
+ * 1. Copy __tests__ folder to: src/adapters/__tests__/
+ * 2. Remove .txt extension from all files
+ * 3. Update import paths
+ * 
+ * Usage:
+ * import { runAllTests, quickValidate } from '@/adapters/__tests__';
+ */
+
+export { 
+  runAllTests, 
+  quickValidate,
+  runAdapterComplianceTests,
+  validateAdapterCompliance 
+} from './run-tests';
+
+export { 
+  EXPECTED_DATA_ADAPTER_METHODS,
+  OPTIONAL_METHODS 
+} from './adapter-compliance.test';
+
+export type { 
+  TestSuiteResult, 
+  AllTestsResult 
+} from './run-tests';

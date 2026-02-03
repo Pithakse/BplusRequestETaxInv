@@ -1,0 +1,8 @@
+/**
+ * LPSA v1.1 - Smoke Test Exports
+ * 
+ * Export ทุกอย่างจาก smoke test module
+ */
+
+export * from '../smoke-test';
+export { default as SmokeTest } from '../smoke-test';
